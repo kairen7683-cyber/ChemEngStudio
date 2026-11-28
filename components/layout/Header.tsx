@@ -827,7 +827,7 @@ export default function Header() {
     (pathname.startsWith('/equipment-design') &&
       (equipSubTab === 'psv_flare' || equipSubTab === 'compressor'));
 
-  if (isEmbedMode) return null;
+  if (isEmbedMode || pathname.startsWith('/hub')) return null;
 
   return (
     <header

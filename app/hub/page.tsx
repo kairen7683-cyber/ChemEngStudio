@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/components/auth/AuthContext';
 import { useUnitStore } from '@/lib/stores/unitStore';
+import { listAllSavedUserCases, type UnifiedSavedCaseEntry } from '@/lib/caseManagerBridge';
 
 interface PreviewNode {
   id: string;
@@ -425,6 +426,8 @@ export default function ProcessHubPage() {
   const [replyFixedUrl, setReplyFixedUrl] = useState('');
   const [replySubmitting, setReplySubmitting] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [savedUserCases, setSavedUserCases] = useState<UnifiedSavedCaseEntry[]>([]);
+  const [replyAttachCaseUid, setReplyAttachCaseUid] = useState('');
 
   const isAdmin = user?.role === 'admin';
 
@@ -465,7 +468,13 @@ export default function ProcessHubPage() {
     setReplies([]);
     setReplyText('');
     setReplyFixedUrl('');
+    setReplyAttachCaseUid('');
     setReplyError(null);
+    try {
+      setSavedUserCases(listAllSavedUserCases(pid => pid === 'new_builder' || pid === 'classic_sim'));
+    } catch {
+      setSavedUserCases([]);
+    }
     setRepliesLoading(true);
     try {
       const res = await fetch(`/api/hub/item/${item.id}/replies`, { credentials: 'include' });
@@ -494,13 +503,55 @@ export default function ProcessHubPage() {
     setReplySubmitting(true);
     setReplyError(null);
     try {
+      let resolvedFixedUrl = replyFixedUrl.trim();
+      if (!resolvedFixedUrl && replyAttachCaseUid) {
+        const chosen = savedUserCases.find(c => c.uid === replyAttachCaseUid);
+        const st = chosen?.rawProject?.state;
+        if (chosen && st && Array.isArray(st.simDefs) && Array.isArray(st.flowEdges)) {
+          const rfNodes = st.simDefs.map((d: any, idx: number) => ({
+            id: d.id,
+            position: st.positions?.[d.id] ?? { x: 80 + (idx % 5) * 200, y: 120 + Math.floor(idx / 5) * 160 },
+          }));
+          const flowsheetJson = JSON.stringify({
+            simDefs: st.simDefs,
+            flowEdges: st.flowEdges,
+            rfNodes,
+            activeComponents: st.activeComponents || [],
+            propertyMethod: st.propertyMethod || 'AUTO',
+          });
+          const pubRes = await fetch('/api/hub/publish', {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              title: `[Fix] ${chosen.name}`.slice(0, 120),
+              description: isEn
+                ? `Fixed/attached flowsheet for "${activeItem.title}"`
+                : `"${activeItem.title}"에 첨부된 수정 공정`,
+              category: activeItem.category || 'general',
+              postType: 'showcase',
+              tags: ['fix'],
+              thermoMethod: st.propertyMethod || 'AUTO',
+              unitCount: st.simDefs.length,
+              streamCount: st.flowEdges.length,
+              converged: true,
+              flowsheetJson,
+            }),
+          });
+          const pubData = await pubRes.json().catch(() => null);
+          if (pubRes.ok && pubData?.id) {
+            const origin = typeof window !== 'undefined' ? window.location.origin : 'https://chemplantstudio.com';
+            resolvedFixedUrl = `${origin}/flowsheet-simulator?hub=${pubData.id}`;
+          }
+        }
+      }
       const res = await fetch(`/api/hub/item/${activeItem.id}/replies`, {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           message: replyText.trim(),
-          fixedUrl: replyFixedUrl.trim(),
+          fixedUrl: resolvedFixedUrl,
         }),
       });
       const data = await res.json();
@@ -514,6 +565,7 @@ export default function ProcessHubPage() {
         setActiveItem(prev => (prev ? { ...prev, replyCount: (prev.replyCount ?? 0) + 1 } : null));
         setReplyText('');
         setReplyFixedUrl('');
+        setReplyAttachCaseUid('');
       }
     } catch {
       setReplyError(isEn ? 'Network error.' : '네트워크 오류가 발생했습니다.');
@@ -1379,17 +1431,50 @@ export default function ProcessHubPage() {
                     }
                     style={{ width: '100%', padding: '8px 10px', borderRadius: 7, border: '1px solid #CBD5E1', fontSize: 12.5, color: '#0F172A', resize: 'vertical' }}
                   />
-                  <input
-                    type="text"
-                    value={replyFixedUrl}
-                    onChange={e => setReplyFixedUrl(e.target.value)}
-                    placeholder={
-                      isEn
-                        ? '(Optional) Paste fixed flowsheet link: https://chemplantstudio.com/flowsheet-simulator?hub=...'
-                        : '(선택) 수정해 수렴시킨 공정 링크 붙여넣기: https://chemplantstudio.com/flowsheet-simulator?hub=...'
-                    }
-                    style={{ width: '100%', padding: '7px 10px', borderRadius: 7, border: '1px solid #CBD5E1', fontSize: 11.5, color: '#0F172A', fontFamily: 'JetBrains Mono, monospace' }}
-                  />
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 7, padding: '8px 10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <label style={{ fontSize: 11.5, fontWeight: 800, color: '#1E293B' }}>
+                        📂 {isEn ? 'Attach Fixed Case from My Saved Cases (Optional)' : '내 저장 케이스에서 수정 공정 바로 첨부 (선택)'}
+                      </label>
+                      {savedUserCases.length === 0 && (
+                        <span style={{ fontSize: 10.5, color: '#64748B' }}>
+                          {isEn ? 'Save a case in Simulator first to attach it here.' : '시뮬레이터에서 케이스를 저장하면 여기서 바로 선택할 수 있습니다.'}
+                        </span>
+                      )}
+                    </div>
+                    {savedUserCases.length > 0 && (
+                      <select
+                        value={replyAttachCaseUid}
+                        onChange={e => {
+                          setReplyAttachCaseUid(e.target.value);
+                          if (e.target.value) setReplyFixedUrl('');
+                        }}
+                        style={{ width: '100%', padding: '7px 9px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#0F172A', fontSize: 12, fontWeight: 600 }}
+                      >
+                        <option value="">
+                          {isEn ? '— Do not attach a saved case —' : '— 저장된 케이스 첨부 안 함 —'}
+                        </option>
+                        {savedUserCases.map(c => (
+                          <option key={c.uid} value={c.uid}>
+                            {c.name} ({c.nodeCount} units · {c.savedAt})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {!replyAttachCaseUid && (
+                      <input
+                        type="text"
+                        value={replyFixedUrl}
+                        onChange={e => setReplyFixedUrl(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? '(Or optional) Paste shared Hub link: https://chemplantstudio.com/flowsheet-simulator?hub=...'
+                            : '(또는 선택) 이미 공유한 링크 직접 붙여넣기: https://chemplantstudio.com/flowsheet-simulator?hub=...'
+                        }
+                        style={{ width: '100%', padding: '6px 9px', borderRadius: 6, border: '1px solid #E2E8F0', background: '#FFFFFF', fontSize: 11, color: '#334155', fontFamily: 'JetBrains Mono, monospace' }}
+                      />
+                    )}
+                  </div>
                   {replyError && (
                     <div style={{ fontSize: 11.5, color: '#DC2626', fontWeight: 700 }}>{replyError}</div>
                   )}
