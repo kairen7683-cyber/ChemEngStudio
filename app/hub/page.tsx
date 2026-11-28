@@ -559,17 +559,17 @@ export default function ProcessHubPage() {
     }
   };
 
-  const [embedItem, setEmbedItem] = useState<HubItem | null>(null);
+  const [embedExpanded, setEmbedExpanded] = useState(false);
   const [bridgeToast, setBridgeToast] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!embedItem) return;
+    if (!activeItem) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setEmbedItem(null);
+      if (e.key === 'Escape') setActiveItem(null);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [embedItem]);
+  }, [activeItem]);
 
   const buildSimUrl = (item: HubItem, extraParams?: string) => {
     const base = item.presetId
@@ -586,11 +586,10 @@ export default function ProcessHubPage() {
     }
   };
 
-  // 기본 클릭: 허브 내 임베드 시뮬레이터 모달로 즉시 미리보기 & RUN
-  const handleOpenEmbedded = (item: HubItem) => {
-    trackHubFork(item);
-    setActiveItem(null);
-    setEmbedItem(item);
+  // 기본 클릭: 게시글 본문 + 하단 임베드 라이브 시뮬레이터 + 댓글 통합 뷰 열기
+  const handleOpenPostView = (item: HubItem) => {
+    setEmbedExpanded(false);
+    openDetailModal(item);
   };
 
   // 작업창에 새 케이스로 열기 (기존 작업 자동백업 후 로드 — 열려 있는 시뮬레이터 탭이 있으면 실시간 전송)
@@ -605,7 +604,6 @@ export default function ProcessHubPage() {
         if (ev.data?.type === 'open-hub-new-case-ack' && ev.data?.reqId === reqId) {
           acked = true;
           bc.close();
-          setEmbedItem(null);
           setActiveItem(null);
           setBridgeToast(
             isEn
@@ -937,12 +935,12 @@ export default function ProcessHubPage() {
               >
                 <div>
                   {/* Live Dark Blueprint PFD Thumbnail */}
-                  <div onClick={() => handleOpenEmbedded(item)} style={{ cursor: 'pointer' }} title={isEn ? 'Preview live in Hub' : '허브 안에서 시뮬레이터 바로 보기'}>
+                  <div onClick={() => handleOpenPostView(item)} style={{ cursor: 'pointer' }} title={isEn ? 'Open post & embedded simulator' : '게시글 + 임베드 시뮬레이터 보기'}>
                     <PfdBlueprintThumbnail item={item} />
                   </div>
 
                   {/* Body */}
-                  <div style={{ padding: '14px 16px 10px' }}>
+                  <div onClick={() => handleOpenPostView(item)} style={{ padding: '14px 16px 10px', cursor: 'pointer' }}>
                     <h2 style={{ margin: '0 0 6px', fontSize: 15, fontWeight: 900, color: '#0F172A', lineHeight: 1.35 }}>
                       {item.title}
                     </h2>
@@ -977,8 +975,8 @@ export default function ProcessHubPage() {
                     <button
                       type="button"
                       className="cp-hub-open-btn"
-                      onClick={() => handleOpenEmbedded(item)}
-                      title={isEn ? 'Preview & run inside Hub without leaving this page' : '허브를 떠나지 않고 임베드 시뮬레이터로 바로 보기 · 실행'}
+                      onClick={() => handleOpenPostView(item)}
+                      title={isEn ? 'Open post with embedded live simulator & replies' : '게시글 설명과 임베드 시뮬레이터 · 댓글을 함께 보기'}
                       style={{
                         flex: 1,
                         padding: '8px 10px',
@@ -992,7 +990,7 @@ export default function ProcessHubPage() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      ▶ {isEn ? 'Preview' : '바로 보기'}
+                      ▶ {isEn ? 'Open Post' : '보기 · 실행'}
                     </button>
 
                     <button
@@ -1116,7 +1114,7 @@ export default function ProcessHubPage() {
         )}
       </main>
 
-      {/* Detail & Convergence Help Replies Modal */}
+      {/* Unified Post + Embedded Live Simulator + Replies Modal */}
       {activeItem && (
         <div
           onClick={() => setActiveItem(null)}
@@ -1124,33 +1122,33 @@ export default function ProcessHubPage() {
             position: 'fixed',
             inset: 0,
             zIndex: 9999,
-            background: 'rgba(15, 23, 42, 0.62)',
-            backdropFilter: 'blur(3px)',
+            background: 'rgba(2, 6, 23, 0.76)',
+            backdropFilter: 'blur(4px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: 16,
+            padding: 14,
           }}
         >
           <div
             onClick={e => e.stopPropagation()}
             style={{
-              width: '100%',
-              maxWidth: 640,
-              maxHeight: '88vh',
+              width: '94vw',
+              maxWidth: 1400,
+              height: '92vh',
               background: '#FFFFFF',
               borderRadius: 12,
-              border: '1px solid #CBD5E1',
-              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+              border: '1px solid #334155',
+              boxShadow: '0 24px 72px rgba(0, 0, 0, 0.55)',
               display: 'flex',
               flexDirection: 'column',
               overflow: 'hidden',
             }}
           >
             {/* Modal Header */}
-            <div style={{ padding: '14px 18px', background: '#0F172A', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <div style={{ padding: '11px 16px', background: '#0F172A', color: '#FFFFFF', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexShrink: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                {activeItem.postType === 'help' && (
+                {activeItem.postType === 'help' ? (
                   <span
                     style={{
                       fontSize: 10,
@@ -1164,68 +1162,130 @@ export default function ProcessHubPage() {
                   >
                     {activeItem.isSolved ? '✓ SOLVED' : '🆘 HELP'}
                   </span>
+                ) : (
+                  <span
+                    style={{
+                      fontSize: 10,
+                      fontWeight: 800,
+                      padding: '2px 7px',
+                      borderRadius: 4,
+                      background: 'rgba(56, 189, 248, 0.16)',
+                      color: '#38BDF8',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {activeItem.thermoMethod}
+                  </span>
                 )}
-                <span style={{ fontSize: 14.5, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {activeItem.title}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveItem(null)}
-                style={{ background: 'transparent', border: 'none', color: '#94A3B8', fontSize: 17, fontWeight: 800, cursor: 'pointer' }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Modal Scroll Body */}
-            <div style={{ padding: 18, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ fontSize: 13, color: '#334155', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
-                {activeItem.description || (isEn ? 'No description provided.' : '설명이 없습니다.')}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 14, fontWeight: 900, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {activeItem.title}
+                  </div>
+                  <div style={{ fontSize: 11, color: '#94A3B8' }}>
+                    by {activeItem.authorName} · {activeItem.unitCount} units · 👁 {activeItem.views} · ⑂ {activeItem.forks}
+                  </div>
+                </div>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                <button
-                  type="button"
-                  onClick={() => handleOpenEmbedded(activeItem)}
-                  style={{ padding: '8px 14px', borderRadius: 7, border: '1px solid #1E3A8A', background: '#1E3A8A', color: '#FFFFFF', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
-                >
-                  ▶ {isEn ? 'Preview in Hub' : '허브에서 바로 보기'}
-                </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 <button
                   type="button"
                   onClick={() => handleOpenAsNewCase(activeItem)}
-                  style={{ padding: '8px 13px', borderRadius: 7, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1E40AF', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
+                  style={{ height: 28, padding: '0 11px', borderRadius: 6, border: '1px solid #3B82F6', background: '#1E3A8A', color: '#FFFFFF', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                 >
                   📂 {isEn ? 'Open as New Case' : '새 케이스로 열기'}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleOpenInNewTab(activeItem)}
-                  style={{ padding: '8px 12px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                  style={{ height: 28, padding: '0 11px', borderRadius: 6, border: '1px solid #334155', background: '#1E293B', color: '#E2E8F0', fontSize: 11.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                 >
                   ↗ {isEn ? 'New Tab' : '새 창'}
                 </button>
-                {activeItem.postType === 'help' && (isAdmin || (user && user.id === activeItem.authorId)) && (
+                <button
+                  type="button"
+                  onClick={() => setActiveItem(null)}
+                  title={isEn ? 'Close (Esc)' : '닫기 (Esc)'}
+                  style={{ height: 28, width: 30, background: 'transparent', border: '1px solid #334155', borderRadius: 6, color: '#94A3B8', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Scroll Body: Post Description -> Embedded Live Simulator -> Replies */}
+            <div style={{ padding: '14px 18px 20px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 14, flex: 1 }}>
+              {/* 1. Post Content Card */}
+              <div style={{ background: '#F8FAFC', border: '1px solid #E2E8F0', borderRadius: 9, padding: '12px 15px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+                  <div style={{ fontSize: 13, color: '#1E293B', lineHeight: 1.65, whiteSpace: 'pre-wrap', flex: 1, minWidth: 240 }}>
+                    {activeItem.description || (isEn ? 'No description provided.' : '작성된 공정 설명이 없습니다.')}
+                  </div>
+                  {activeItem.postType === 'help' && (isAdmin || (user && user.id === activeItem.authorId)) && (
+                    <button
+                      type="button"
+                      onClick={() => handleToggleSolved(activeItem)}
+                      style={{
+                        padding: '6px 11px',
+                        borderRadius: 6,
+                        border: activeItem.isSolved ? '1px solid #10B981' : '1px solid #CBD5E1',
+                        background: activeItem.isSolved ? '#ECFDF5' : '#FFFFFF',
+                        color: activeItem.isSolved ? '#065F46' : '#334155',
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {activeItem.isSolved
+                        ? (isEn ? '✓ Marked as Solved' : '✓ 해결됨 (취소)')
+                        : (isEn ? 'Mark as Solved ✓' : '해결 완료로 표시 ✓')}
+                    </button>
+                  )}
+                </div>
+                {activeItem.tags.length > 0 && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {activeItem.tags.map(tg => (
+                      <span key={tg} style={{ fontSize: 10.5, fontWeight: 600, color: '#334155', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: 4, padding: '1px 7px' }}>
+                        #{tg}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* 2. Embedded Live Simulator Section */}
+              <div style={{ border: '1px solid #CBD5E1', borderRadius: 10, overflow: 'hidden', background: '#0F172A', display: 'flex', flexDirection: 'column', flexShrink: 0 }}>
+                <div style={{ height: 34, padding: '0 12px', background: '#0B1220', borderBottom: '1px solid #1E293B', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 700, color: '#CBD5E1', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>🧪</span>
+                    <span>
+                      {isEn
+                        ? 'Live Embedded Simulator (Interactive Preview — does not overwrite your main workspace)'
+                        : '라이브 임베드 시뮬레이터 (직접 RUN · 확인 가능 — 기존 작업창은 안전하게 유지됩니다)'}
+                    </span>
+                  </span>
                   <button
                     type="button"
-                    onClick={() => handleToggleSolved(activeItem)}
-                    style={{
-                      padding: '8px 12px',
-                      borderRadius: 7,
-                      border: activeItem.isSolved ? '1px solid #10B981' : '1px solid #CBD5E1',
-                      background: activeItem.isSolved ? '#ECFDF5' : '#FFFFFF',
-                      color: activeItem.isSolved ? '#065F46' : '#334155',
-                      fontSize: 12,
-                      fontWeight: 800,
-                      cursor: 'pointer',
-                    }}
+                    onClick={() => setEmbedExpanded(v => !v)}
+                    style={{ height: 22, padding: '0 8px', borderRadius: 4, border: '1px solid #334155', background: '#1E293B', color: '#E2E8F0', fontSize: 10.5, fontWeight: 700, cursor: 'pointer', whiteSpace: 'nowrap' }}
                   >
-                    {activeItem.isSolved
-                      ? (isEn ? '✓ Marked as Solved' : '✓ 해결됨 (취소)')
-                      : (isEn ? 'Mark as Solved ✓' : '해결 완료로 표시 ✓')}
+                    {embedExpanded ? (isEn ? 'Compact Height' : '기본 높이') : (isEn ? 'Expand View ⤢' : '시뮬레이터 크게 ⤢')}
                   </button>
-                )}
+                </div>
+                <iframe
+                  key={activeItem.id}
+                  src={buildSimUrl(activeItem, 'embed=1')}
+                  title={activeItem.title}
+                  style={{
+                    width: '100%',
+                    height: embedExpanded ? '76vh' : '58vh',
+                    minHeight: 460,
+                    border: 'none',
+                    background: '#FFFFFF',
+                  }}
+                />
               </div>
 
               {/* Replies List */}
@@ -1363,7 +1423,7 @@ export default function ProcessHubPage() {
             position: 'fixed',
             bottom: 22,
             right: 22,
-            zIndex: 1300,
+            zIndex: 10100,
             background: '#0F172A',
             color: '#F8FAFC',
             border: '1px solid #38BDF8',
@@ -1376,157 +1436,6 @@ export default function ProcessHubPage() {
           }}
         >
           ✓ {bridgeToast}
-        </div>
-      )}
-
-      {/* Hub-Embedded Live Simulator Preview Modal */}
-      {embedItem && (
-        <div
-          onClick={() => setEmbedItem(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1200,
-            background: 'rgba(2, 6, 23, 0.78)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              width: '94vw',
-              height: '89vh',
-              maxWidth: 1600,
-              background: '#0F172A',
-              border: '1px solid #334155',
-              borderRadius: 12,
-              overflow: 'hidden',
-              display: 'flex',
-              flexDirection: 'column',
-              boxShadow: '0 24px 72px rgba(0, 0, 0, 0.6)',
-            }}
-          >
-            {/* Embed Modal Header Bar */}
-            <div
-              style={{
-                height: 46,
-                padding: '0 14px',
-                background: '#0B1220',
-                borderBottom: '1px solid #1E293B',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                flexShrink: 0,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                <span
-                  style={{
-                    fontSize: 10.5,
-                    fontWeight: 800,
-                    padding: '2px 7px',
-                    borderRadius: 4,
-                    background: 'rgba(56, 189, 248, 0.16)',
-                    color: '#38BDF8',
-                    border: '1px solid rgba(56, 189, 248, 0.35)',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {isEn ? 'HUB PREVIEW' : '허브 미리보기'}
-                </span>
-                <span
-                  style={{
-                    color: '#F8FAFC',
-                    fontSize: 13.5,
-                    fontWeight: 800,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {embedItem.title}
-                </span>
-                <span style={{ color: '#94A3B8', fontSize: 11.5, whiteSpace: 'nowrap' }}>
-                  by {embedItem.authorName}
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  onClick={() => handleOpenAsNewCase(embedItem)}
-                  style={{
-                    height: 28,
-                    padding: '0 11px',
-                    borderRadius: 6,
-                    border: '1px solid #3B82F6',
-                    background: '#1E3A8A',
-                    color: '#FFFFFF',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  📂 {isEn ? 'Open as New Case' : '새 케이스로 열기'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleOpenInNewTab(embedItem)}
-                  style={{
-                    height: 28,
-                    padding: '0 11px',
-                    borderRadius: 6,
-                    border: '1px solid #334155',
-                    background: '#1E293B',
-                    color: '#E2E8F0',
-                    fontSize: 11.5,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  ↗ {isEn ? 'Open in New Tab' : '새 창으로 열기'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEmbedItem(null)}
-                  title={isEn ? 'Close (Esc)' : '닫기 (Esc)'}
-                  style={{
-                    height: 28,
-                    width: 30,
-                    borderRadius: 6,
-                    border: '1px solid #334155',
-                    background: 'transparent',
-                    color: '#94A3B8',
-                    fontSize: 14,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
-            </div>
-
-            {/* Live Embedded Simulator */}
-            <iframe
-              key={embedItem.id}
-              src={buildSimUrl(embedItem, 'embed=1')}
-              title={embedItem.title}
-              style={{
-                width: '100%',
-                flex: 1,
-                border: 'none',
-                background: '#FFFFFF',
-              }}
-            />
-          </div>
         </div>
       )}
     </div>
