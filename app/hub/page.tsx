@@ -289,7 +289,7 @@ function PfdBlueprintThumbnail({ item }: { item: HubItem }) {
           alt={item.title}
           style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
         />
-      ) : (
+      ) : item.isOfficial && item.presetId ? (
         <svg
           viewBox="0 0 340 132"
           width="100%"
@@ -303,8 +303,30 @@ function PfdBlueprintThumbnail({ item }: { item: HubItem }) {
             </pattern>
           </defs>
           <rect width="340" height="132" fill={`url(#${patternId})`} />
-          {hasRealGraph ? renderRealGraph() : renderOfficialSchematic()}
+          {renderOfficialSchematic()}
         </svg>
+      ) : (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 100%)',
+            color: '#94A3B8',
+            fontFamily: 'JetBrains Mono, monospace',
+          }}
+        >
+          <div style={{ fontSize: 13, fontWeight: 800, color: '#E2E8F0', letterSpacing: '0.02em' }}>
+            {item.thermoMethod} · {item.unitCount} Units · {item.streamCount} Streams
+          </div>
+          <div style={{ fontSize: 10.5, color: '#64748B' }}>
+            Click to open interactive flowsheet
+          </div>
+        </div>
       )}
 
       {/* Top-Left HUD: Category & Official */}

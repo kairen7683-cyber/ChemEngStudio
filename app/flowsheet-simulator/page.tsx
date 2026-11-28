@@ -2397,69 +2397,61 @@ export function FlowsheetWorkspace({
   const [streamLabelMode, setStreamLabelMode] = useState<'full' | 'compact'>('full');
   const copiedNodeRef = useRef<{ def: FlowNodeDef; x: number; y: number } | null>(null);
 
-  const capturePfdThumbnailDataUrl = useCallback((): Promise<string | null> => {
-    return new Promise(resolve => {
-      try {
-        const rfEl = document.querySelector('.react-flow') as HTMLElement | null;
-        if (!rfEl) {
-          resolve(null);
-          return;
-        }
-        const rect = rfEl.getBoundingClientRect();
-        const w = Math.max(640, Math.round(rect.width));
-        const h = Math.max(360, Math.round(rect.height));
-        const clone = rfEl.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll('.react-flow__controls, .react-flow__minimap, .react-flow__attribution').forEach(el => el.remove());
-        const bg = document.documentElement.getAttribute('data-wb-theme') === 'dark' ? '#0F172A' : '#F6F7F2';
-        const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${bg}"/><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;font-family:Inter,system-ui,sans-serif;">${clone.outerHTML}</div></foreignObject></svg>`;
-        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
+  const capturePfdThumbnailDataUrl = useCallback(async (): Promise<string | null> => {
+    try {
+      const rfEl = document.querySelector('.react-flow') as HTMLElement | null;
+      if (!rfEl) return null;
+      const { toJpeg } = await import('html-to-image');
+      const bg = document.documentElement.getAttribute('data-wb-theme') === 'dark' ? '#0F172A' : '#F6F7F2';
+      const rawDataUrl = await toJpeg(rfEl, {
+        backgroundColor: bg,
+        quality: 0.85,
+        pixelRatio: 1,
+        cacheBust: false,
+        skipFonts: true,
+        filter: (node) => {
+          const cl = (node as HTMLElement)?.classList;
+          if (!cl) return true;
+          return (
+            !cl.contains('react-flow__controls') &&
+            !cl.contains('react-flow__minimap') &&
+            !cl.contains('react-flow__attribution')
+          );
+        },
+      });
+      // Scale neatly to 680x320 thumbnail so payload stays lightweight (~30-60 KB)
+      return await new Promise<string | null>(resolve => {
         const img = new Image();
-        const timer = window.setTimeout(() => {
-          URL.revokeObjectURL(url);
-          resolve(null);
-        }, 2500);
         img.onload = () => {
-          window.clearTimeout(timer);
           try {
-            const outW = 640;
-            const outH = 300;
+            const outW = 680;
+            const outH = 320;
             const canvas = document.createElement('canvas');
             canvas.width = outW;
             canvas.height = outH;
             const ctx = canvas.getContext('2d');
             if (!ctx) {
-              URL.revokeObjectURL(url);
-              resolve(null);
+              resolve(rawDataUrl.length <= 220_000 ? rawDataUrl : null);
               return;
             }
             ctx.fillStyle = bg;
             ctx.fillRect(0, 0, outW, outH);
-            const scale = Math.min(outW / w, outH / h);
-            const dw = w * scale;
-            const dh = h * scale;
+            const scale = Math.min(outW / img.width, outH / img.height);
+            const dw = img.width * scale;
+            const dh = img.height * scale;
             ctx.drawImage(img, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
-            let dataUrl = canvas.toDataURL('image/webp', 0.82);
-            if (!dataUrl.startsWith('data:image/webp')) {
-              dataUrl = canvas.toDataURL('image/jpeg', 0.82);
-            }
-            URL.revokeObjectURL(url);
-            resolve(dataUrl.length <= 220_000 ? dataUrl : null);
+            const thumb = canvas.toDataURL('image/jpeg', 0.84);
+            resolve(thumb.length <= 220_000 ? thumb : null);
           } catch {
-            URL.revokeObjectURL(url);
-            resolve(null);
+            resolve(rawDataUrl.length <= 220_000 ? rawDataUrl : null);
           }
         };
-        img.onerror = () => {
-          window.clearTimeout(timer);
-          URL.revokeObjectURL(url);
-          resolve(null);
-        };
-        img.src = url;
-      } catch {
-        resolve(null);
-      }
-    });
+        img.onerror = () => resolve(rawDataUrl.length <= 220_000 ? rawDataUrl : null);
+        img.src = rawDataUrl;
+      });
+    } catch {
+      return null;
+    }
   }, []);
 
   const handleExportPfdPng = useCallback(() => {
