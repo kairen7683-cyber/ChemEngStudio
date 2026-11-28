@@ -457,7 +457,7 @@ def init_db() -> str:
                 0.0,
                 1,
                 1,
-                "ethyl_acetate_esterification",
+                "etoac_esterification_nrtl",
                 None,
                 "ChemPlant Team",
                 "",
@@ -3345,6 +3345,40 @@ async def api_hub_publish(request: Request):
         new_id = cur.lastrowid
         row = conn.execute("SELECT * FROM hub_flowsheets WHERE id = ?", (new_id,)).fetchone()
         return {"ok": True, "item": _serialize_hub_row(row, include_json=False)}
+
+
+@app.post("/api/hub/item/{item_id}/thumbnail")
+async def api_hub_update_thumbnail(item_id: int, request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON body.")
+    raw_thumb = str((body or {}).get("thumbnailDataUrl") or "").strip()
+    if not raw_thumb or len(raw_thumb) > 240_000:
+        raise HTTPException(status_code=400, detail="Invalid thumbnail size.")
+    if not raw_thumb.startswith(("data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,")):
+        raise HTTPException(status_code=400, detail="Unsupported thumbnail format.")
+    with get_db() as conn:
+        user = _require_hub_access(request, conn, require_auth=True)
+        assert user is not None
+        row = conn.execute(
+            "SELECT id, author_id, is_official, thumbnail_data FROM hub_flowsheets WHERE id = ?",
+            (item_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Shared flowsheet not found.")
+        can_update = (
+            user["role"] == "admin"
+            or (row["author_id"] is not None and int(row["author_id"]) == int(user["id"]))
+            or (int(row["is_official"] or 0) == 1 and not (row["thumbnail_data"] or "").strip())
+        )
+        if not can_update:
+            raise HTTPException(status_code=403, detail="Not authorized to update thumbnail.")
+        conn.execute(
+            "UPDATE hub_flowsheets SET thumbnail_data = ?, updated_at = ? WHERE id = ?",
+            (raw_thumb, iso_now(), item_id),
+        )
+        return {"ok": True, "id": item_id}
 
 
 @app.post("/api/hub/like/{item_id}")

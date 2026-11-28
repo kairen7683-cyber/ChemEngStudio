@@ -5304,7 +5304,25 @@ export function FlowsheetWorkspace({
       presetId: presetParam,
       asNewCase: sp.get('newCase') === '1',
     });
-  }, [hydrated, loadHubPayloadIntoCanvas]);
+    const autoThumbFor = sp.get('autoThumbFor');
+    if (sp.get('embed') === '1' && autoThumbFor && /^\d+$/.test(autoThumbFor)) {
+      window.setTimeout(() => {
+        rfInstance?.fitView({ padding: 0.14, duration: 0 });
+        window.setTimeout(() => {
+          capturePfdThumbnailDataUrl()
+            .then(dataUrl => {
+              if (dataUrl && window.parent && window.parent !== window) {
+                window.parent.postMessage(
+                  { type: 'chemplant:hub-auto-thumb', hubId: Number(autoThumbFor), thumbnailDataUrl: dataUrl },
+                  window.location.origin
+                );
+              }
+            })
+            .catch(() => {});
+        }, 700);
+      }, 900);
+    }
+  }, [hydrated, loadHubPayloadIntoCanvas, capturePfdThumbnailDataUrl, rfInstance]);
 
   // Process Hub 탭에서 '작업창에 새 케이스로 열기' 요청을 실시간 수신 (embed iframe은 제외)
   useEffect(() => {

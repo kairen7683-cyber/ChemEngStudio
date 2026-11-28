@@ -644,6 +644,45 @@ export default function ProcessHubPage() {
 
   const [embedExpanded, setEmbedExpanded] = useState(false);
   const [bridgeToast, setBridgeToast] = useState<string | null>(null);
+  const [autoCaptureDoneIds, setAutoCaptureDoneIds] = useState<Set<number>>(new Set());
+
+  // 백그라운드에서 썸네일이 없는 기존 게시물(공식 예제 등)의 실제 시뮬레이터 화면을 1건씩 자동 캡처·저장
+  const pendingThumbItem = React.useMemo(() => {
+    if (!user || loading) return null;
+    return (
+      items.find(
+        it =>
+          !it.thumbnailUrl &&
+          !autoCaptureDoneIds.has(it.id) &&
+          (isAdmin || it.isOfficial || (it.authorId !== null && it.authorId === user.id))
+      ) ?? null
+    );
+  }, [items, user, loading, isAdmin, autoCaptureDoneIds]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onMsg = async (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      const data = ev.data;
+      if (data?.type !== 'chemplant:hub-auto-thumb' || !data?.hubId || !data?.thumbnailDataUrl) return;
+      const hubId = Number(data.hubId);
+      const thumbnailDataUrl = String(data.thumbnailDataUrl);
+      setAutoCaptureDoneIds(prev => new Set(prev).add(hubId));
+      setItems(prev => prev.map(x => (x.id === hubId ? { ...x, thumbnailUrl: thumbnailDataUrl } : x)));
+      try {
+        await fetch(`/api/hub/item/${hubId}/thumbnail`, {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ thumbnailDataUrl }),
+        });
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   useEffect(() => {
     if (!activeItem) return;
@@ -1530,6 +1569,27 @@ export default function ProcessHubPage() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Hidden offscreen iframe to auto-capture real simulator thumbnails for existing posts lacking one */}
+      {pendingThumbItem && (
+        <iframe
+          key={`thumbcap_${pendingThumbItem.id}`}
+          src={buildSimUrl(pendingThumbItem, `embed=1&autoThumbFor=${pendingThumbItem.id}`)}
+          title={`Capture thumbnail for ${pendingThumbItem.title}`}
+          aria-hidden="true"
+          tabIndex={-1}
+          style={{
+            position: 'fixed',
+            left: -9999,
+            top: 0,
+            width: 960,
+            height: 500,
+            border: 'none',
+            pointerEvents: 'none',
+            opacity: 0.01,
+          }}
+        />
       )}
 
       {/* Bridge Toast (when sent directly to active Simulator tab as New Case) */}
