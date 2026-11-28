@@ -4529,6 +4529,10 @@ export function FlowsheetWorkspace({
               }
             : undefined,
       };
+      if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('embed') === '1') {
+        pendingSaveRef.current = false;
+        return;
+      }
       try {
         localStorage.setItem(AUTO_SAVE_KEY, JSON.stringify(payload));
         pendingSaveRef.current = false;
@@ -5112,7 +5116,124 @@ export function FlowsheetWorkspace({
     setTimeout(() => rfInstance?.fitView({ padding: 0.16, duration: 240 }), 60);
   };
 
-  // ── Process Hub 링크 (?hub=<id> 또는 ?preset=<id>) 자동 로드 ──
+  // ── Process Hub 링크 (?hub=<id> 또는 ?preset=<id>, ?newCase=1, ?embed=1) 및 BroadcastChannel 수신 ──
+  const loadHubPayloadIntoCanvas = useCallback(
+    (opts: { hubId?: string | number | null; presetId?: string | null; asNewCase?: boolean; title?: string }) => {
+      const { hubId, presetId: pId, asNewCase, title } = opts;
+      const backupCurrentIfNeeded = () => {
+        if (!asNewCase || simDefs.length === 0) return;
+        try {
+          const nowStr = new Date().toLocaleString('ko-KR', { hour12: false });
+          const timeTag = new Date().toLocaleTimeString('ko-KR', { hour12: false, hour: '2-digit', minute: '2-digit' });
+          const backupName = activeCaseName
+            ? `${activeCaseName}`
+            : (isEn ? `Auto-Backup (${timeTag})` : `이전 작업 자동백업 (${timeTag})`);
+          const existing = namedProjects.find(p => p.name === backupName);
+          const item: NamedProjectItem = {
+            id: existing ? existing.id : `proj_bak_${Date.now()}`,
+            name: backupName,
+            savedAt: nowStr,
+            nodeCount: simDefs.length,
+            edgeCount: flowEdges.length,
+            state: buildCurrentSavedState(nowStr),
+          };
+          const next = [item, ...namedProjects.filter(p => p.id !== item.id)].slice(0, 30);
+          setNamedProjects(next);
+          localStorage.setItem(PROJECTS_SAVE_KEY, JSON.stringify(next));
+          notifyProjectsUpdated();
+        } catch {
+          // ignore
+        }
+      };
+
+      if (pId) {
+        const target = getAllPresets().find(p => p.id === pId);
+        if (target) {
+          backupCurrentIfNeeded();
+          loadPreset(target);
+          if (asNewCase) {
+            const caseLabel = `[Hub] ${title || target.title}`;
+            setActiveCaseTitle(caseLabel, workspacePlantId);
+            setActiveCaseName(caseLabel);
+          }
+        }
+        return;
+      }
+
+      const hubIdStr = hubId != null ? String(hubId) : '';
+      if (hubIdStr && /^\d+$/.test(hubIdStr)) {
+        fetch(`/api/hub/item/${hubIdStr}`, { credentials: 'include' })
+          .then(r => (r.ok ? r.json() : null))
+          .then(data => {
+            const item = data?.item;
+            if (!item) return;
+            if (item.presetId) {
+              const target = getAllPresets().find(p => p.id === item.presetId);
+              if (target) {
+                backupCurrentIfNeeded();
+                loadPreset(target);
+                if (asNewCase) {
+                  const caseLabel = `[Hub] ${item.title || title || target.title}`;
+                  setActiveCaseTitle(caseLabel, workspacePlantId);
+                  setActiveCaseName(caseLabel);
+                }
+              }
+              return;
+            }
+            if (!item.flowsheetJson) return;
+            const parsed = JSON.parse(item.flowsheetJson);
+            if (!Array.isArray(parsed?.simDefs) || !Array.isArray(parsed?.flowEdges)) return;
+            backupCurrentIfNeeded();
+            const nextDefs: FlowNodeDef[] = parsed.simDefs;
+            const nextEdges: FlowEdgeDef[] = parsed.flowEdges;
+            const posMap = new Map<string, { x: number; y: number }>();
+            if (Array.isArray(parsed.rfNodes)) {
+              for (const rn of parsed.rfNodes) {
+                if (rn?.id && rn?.position) posMap.set(rn.id, rn.position);
+              }
+            }
+            const nextComps: SimCompKey[] = Array.isArray(parsed.activeComponents) && parsed.activeComponents.length > 0
+              ? parsed.activeComponents
+              : mergeSheetFeedComponents(nextDefs, activeComponents);
+            const nextMethod: SimPropertyMethod = parsed.propertyMethod || 'AUTO';
+            setActiveComponents(nextComps);
+            setPropertyMethod(nextMethod);
+            setSimDefs(nextDefs);
+            setFlowEdges(nextEdges);
+            setRfNodes(
+              nextDefs.map((d, idx) => ({
+                id: d.id,
+                type: 'flowUnit',
+                position: posMap.get(d.id) ?? { x: 80 + (idx % 5) * 200, y: 120 + Math.floor(idx / 5) * 160 },
+                data: {
+                  tag: d.tag,
+                  name: d.name,
+                  unitType: d.unitType,
+                  liveSummary: '',
+                  flipX: d.params?.flipX,
+                  rotateDeg: d.params?.rotateDeg,
+                  refrigerantPreset: d.params?.refrigerantPreset,
+                },
+              }))
+            );
+            if (asNewCase) {
+              const caseLabel = `[Hub] ${item.title || title || `Flowsheet #${hubIdStr}`}`;
+              setActiveCaseTitle(caseLabel, workspacePlantId);
+              setActiveCaseName(caseLabel);
+            }
+            setSelectedNodeId(nextDefs[0]?.id ?? null);
+            setSelectedEdgeId(null);
+            setTimeout(() => {
+              runSimulationNow(nextDefs, nextEdges, nextMethod, nextComps, tearMethod);
+              rfInstance?.fitView({ padding: 0.16, duration: 240 });
+            }, 80);
+          })
+          .catch(() => {});
+      }
+    },
+    [activeCaseName, activeComponents, buildCurrentSavedState, flowEdges.length, isEn, loadPreset, namedProjects, rfInstance, runSimulationNow, simDefs.length, tearMethod, workspacePlantId]
+  );
+
   useEffect(() => {
     if (!hydrated || hubQueryLoadedRef.current) return;
     if (typeof window === 'undefined') return;
@@ -5121,71 +5242,37 @@ export function FlowsheetWorkspace({
     const presetParam = sp.get('preset');
     if (!hubIdParam && !presetParam) return;
     hubQueryLoadedRef.current = true;
+    loadHubPayloadIntoCanvas({
+      hubId: hubIdParam,
+      presetId: presetParam,
+      asNewCase: sp.get('newCase') === '1',
+    });
+  }, [hydrated, loadHubPayloadIntoCanvas]);
 
-    if (presetParam) {
-      const target = getAllPresets().find(p => p.id === presetParam);
-      if (target) {
-        loadPreset(target);
+  // Process Hub 탭에서 '작업창에 새 케이스로 열기' 요청을 실시간 수신 (embed iframe은 제외)
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
+    if (new URLSearchParams(window.location.search).get('embed') === '1') return;
+    const bc = new BroadcastChannel('chemplant-hub-bridge');
+    bc.onmessage = (ev: MessageEvent) => {
+      const msg = ev.data;
+      if (msg && msg.type === 'open-hub-new-case') {
+        bc.postMessage({ type: 'open-hub-new-case-ack', reqId: msg.reqId });
+        loadHubPayloadIntoCanvas({
+          hubId: msg.hubId,
+          presetId: msg.presetId,
+          asNewCase: true,
+          title: msg.title,
+        });
+        try {
+          window.focus();
+        } catch {
+          // ignore
+        }
       }
-      return;
-    }
-
-    if (hubIdParam && /^\d+$/.test(hubIdParam)) {
-      fetch(`/api/hub/item/${hubIdParam}`, { credentials: 'include' })
-        .then(r => (r.ok ? r.json() : null))
-        .then(data => {
-          const item = data?.item;
-          if (!item) return;
-          if (item.presetId) {
-            const target = getAllPresets().find(p => p.id === item.presetId);
-            if (target) loadPreset(target);
-            return;
-          }
-          if (!item.flowsheetJson) return;
-          const parsed = JSON.parse(item.flowsheetJson);
-          if (!Array.isArray(parsed?.simDefs) || !Array.isArray(parsed?.flowEdges)) return;
-          const nextDefs: FlowNodeDef[] = parsed.simDefs;
-          const nextEdges: FlowEdgeDef[] = parsed.flowEdges;
-          const posMap = new Map<string, { x: number; y: number }>();
-          if (Array.isArray(parsed.rfNodes)) {
-            for (const rn of parsed.rfNodes) {
-              if (rn?.id && rn?.position) posMap.set(rn.id, rn.position);
-            }
-          }
-          const nextComps: SimCompKey[] = Array.isArray(parsed.activeComponents) && parsed.activeComponents.length > 0
-            ? parsed.activeComponents
-            : mergeSheetFeedComponents(nextDefs, activeComponents);
-          const nextMethod: SimPropertyMethod = parsed.propertyMethod || 'AUTO';
-          setActiveComponents(nextComps);
-          setPropertyMethod(nextMethod);
-          setSimDefs(nextDefs);
-          setFlowEdges(nextEdges);
-          setRfNodes(
-            nextDefs.map((d, idx) => ({
-              id: d.id,
-              type: 'flowUnit',
-              position: posMap.get(d.id) ?? { x: 80 + (idx % 5) * 200, y: 120 + Math.floor(idx / 5) * 160 },
-              data: {
-                tag: d.tag,
-                name: d.name,
-                unitType: d.unitType,
-                liveSummary: '',
-                flipX: d.params?.flipX,
-                rotateDeg: d.params?.rotateDeg,
-                refrigerantPreset: d.params?.refrigerantPreset,
-              },
-            }))
-          );
-          setSelectedNodeId(nextDefs[0]?.id ?? null);
-          setSelectedEdgeId(null);
-          setTimeout(() => {
-            runSimulationNow(nextDefs, nextEdges, nextMethod, nextComps, tearMethod);
-            rfInstance?.fitView({ padding: 0.16, duration: 240 });
-          }, 80);
-        })
-        .catch(() => {});
-    }
-  }, [hydrated]);
+    };
+    return () => bc.close();
+  }, [loadHubPayloadIntoCanvas]);
 
   const clearCanvas = () => {
     if (simDefs.length > 0 || flowEdges.length > 0) {

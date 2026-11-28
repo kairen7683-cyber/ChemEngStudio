@@ -559,17 +559,84 @@ export default function ProcessHubPage() {
     }
   };
 
-  const handleOpenInSimulator = async (item: HubItem) => {
+  const [embedItem, setEmbedItem] = useState<HubItem | null>(null);
+  const [bridgeToast, setBridgeToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!embedItem) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setEmbedItem(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [embedItem]);
+
+  const buildSimUrl = (item: HubItem, extraParams?: string) => {
+    const base = item.presetId
+      ? `/flowsheet-simulator?preset=${encodeURIComponent(item.presetId)}`
+      : `/flowsheet-simulator?hub=${item.id}`;
+    return extraParams ? `${base}&${extraParams}` : base;
+  };
+
+  const trackHubFork = (item: HubItem) => {
     try {
       fetch(`/api/hub/fork/${item.id}`, { method: 'POST', credentials: 'include' }).catch(() => {});
     } catch {
       // non-blocking
     }
-    if (item.presetId) {
-      router.push(`/flowsheet-simulator?preset=${encodeURIComponent(item.presetId)}`);
-    } else {
-      router.push(`/flowsheet-simulator?hub=${item.id}`);
+  };
+
+  // 기본 클릭: 허브 내 임베드 시뮬레이터 모달로 즉시 미리보기 & RUN
+  const handleOpenEmbedded = (item: HubItem) => {
+    trackHubFork(item);
+    setActiveItem(null);
+    setEmbedItem(item);
+  };
+
+  // 작업창에 새 케이스로 열기 (기존 작업 자동백업 후 로드 — 열려 있는 시뮬레이터 탭이 있으면 실시간 전송)
+  const handleOpenAsNewCase = (item: HubItem) => {
+    trackHubFork(item);
+    const targetUrl = buildSimUrl(item, 'newCase=1');
+    if (typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined') {
+      const reqId = `hub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const bc = new BroadcastChannel('chemplant-hub-bridge');
+      let acked = false;
+      bc.onmessage = (ev: MessageEvent) => {
+        if (ev.data?.type === 'open-hub-new-case-ack' && ev.data?.reqId === reqId) {
+          acked = true;
+          bc.close();
+          setEmbedItem(null);
+          setActiveItem(null);
+          setBridgeToast(
+            isEn
+              ? `Opened "${item.title}" as a new case in your active Simulator tab (previous work auto-backed up).`
+              : `열려 있는 시뮬레이터 작업창에 "${item.title}"을(를) 새 케이스로 불러왔습니다. (기존 작업 자동백업 완료)`
+          );
+          setTimeout(() => setBridgeToast(null), 4200);
+        }
+      };
+      bc.postMessage({
+        type: 'open-hub-new-case',
+        reqId,
+        hubId: item.presetId ? null : item.id,
+        presetId: item.presetId ?? null,
+        title: item.title,
+      });
+      setTimeout(() => {
+        if (!acked) {
+          bc.close();
+          router.push(targetUrl);
+        }
+      }, 220);
+      return;
     }
+    router.push(targetUrl);
+  };
+
+  // 새 창(탭)에서 독립 전체화면으로 열기
+  const handleOpenInNewTab = (item: HubItem) => {
+    trackHubFork(item);
+    window.open(buildSimUrl(item, 'newCase=1'), '_blank', 'noopener,noreferrer');
   };
 
   const handleCopyLink = (item: HubItem) => {
@@ -870,7 +937,7 @@ export default function ProcessHubPage() {
               >
                 <div>
                   {/* Live Dark Blueprint PFD Thumbnail */}
-                  <div onClick={() => handleOpenInSimulator(item)} style={{ cursor: 'pointer' }}>
+                  <div onClick={() => handleOpenEmbedded(item)} style={{ cursor: 'pointer' }} title={isEn ? 'Preview live in Hub' : '허브 안에서 시뮬레이터 바로 보기'}>
                     <PfdBlueprintThumbnail item={item} />
                   </div>
 
@@ -906,14 +973,15 @@ export default function ProcessHubPage() {
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                     <button
                       type="button"
                       className="cp-hub-open-btn"
-                      onClick={() => handleOpenInSimulator(item)}
+                      onClick={() => handleOpenEmbedded(item)}
+                      title={isEn ? 'Preview & run inside Hub without leaving this page' : '허브를 떠나지 않고 임베드 시뮬레이터로 바로 보기 · 실행'}
                       style={{
                         flex: 1,
-                        padding: '8px 12px',
+                        padding: '8px 10px',
                         borderRadius: 7,
                         border: '1px solid #1E3A8A',
                         background: '#1E3A8A',
@@ -921,9 +989,48 @@ export default function ProcessHubPage() {
                         fontSize: 12,
                         fontWeight: 800,
                         cursor: 'pointer',
+                        whiteSpace: 'nowrap',
                       }}
                     >
-                      ▶ {isEn ? 'Open in Simulator' : '시뮬레이터에서 열기'}
+                      ▶ {isEn ? 'Preview' : '바로 보기'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAsNewCase(item)}
+                      title={isEn ? 'Open as New Case in Simulator (auto-backs up current work)' : '작업창에 새 케이스로 열기 (기존 작업 자동백업)'}
+                      style={{
+                        padding: '8px 9px',
+                        borderRadius: 7,
+                        border: '1px solid #BFDBFE',
+                        background: '#EFF6FF',
+                        color: '#1E40AF',
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      📂
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenInNewTab(item)}
+                      title={isEn ? 'Open in New Browser Tab' : '새 창(탭)에서 전체화면으로 열기'}
+                      style={{
+                        padding: '8px 9px',
+                        borderRadius: 7,
+                        border: '1px solid #CBD5E1',
+                        background: '#FFFFFF',
+                        color: '#334155',
+                        fontSize: 11.5,
+                        fontWeight: 800,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      ↗
                     </button>
 
                     <button
@@ -931,7 +1038,7 @@ export default function ProcessHubPage() {
                       onClick={() => openDetailModal(item)}
                       title={isEn ? 'View details & convergence help replies' : '상세 보기 및 수렴 답변'}
                       style={{
-                        padding: '8px 10px',
+                        padding: '8px 9px',
                         borderRadius: 7,
                         border: '1px solid #CBD5E1',
                         background: '#FFFFFF',
@@ -1080,10 +1187,24 @@ export default function ProcessHubPage() {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                 <button
                   type="button"
-                  onClick={() => handleOpenInSimulator(activeItem)}
+                  onClick={() => handleOpenEmbedded(activeItem)}
                   style={{ padding: '8px 14px', borderRadius: 7, border: '1px solid #1E3A8A', background: '#1E3A8A', color: '#FFFFFF', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
                 >
-                  ▶ {isEn ? 'Open in Simulator to Inspect / Fix' : '시뮬레이터에서 열어 확인 · 수정하기'}
+                  ▶ {isEn ? 'Preview in Hub' : '허브에서 바로 보기'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAsNewCase(activeItem)}
+                  style={{ padding: '8px 13px', borderRadius: 7, border: '1px solid #BFDBFE', background: '#EFF6FF', color: '#1E40AF', fontSize: 12, fontWeight: 800, cursor: 'pointer' }}
+                >
+                  📂 {isEn ? 'Open as New Case' : '새 케이스로 열기'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenInNewTab(activeItem)}
+                  style={{ padding: '8px 12px', borderRadius: 7, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                >
+                  ↗ {isEn ? 'New Tab' : '새 창'}
                 </button>
                 {activeItem.postType === 'help' && (isAdmin || (user && user.id === activeItem.authorId)) && (
                   <button
@@ -1231,6 +1352,180 @@ export default function ProcessHubPage() {
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bridge Toast (when sent directly to active Simulator tab as New Case) */}
+      {bridgeToast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 22,
+            right: 22,
+            zIndex: 1300,
+            background: '#0F172A',
+            color: '#F8FAFC',
+            border: '1px solid #38BDF8',
+            borderRadius: 10,
+            padding: '11px 16px',
+            fontSize: 12.5,
+            fontWeight: 700,
+            boxShadow: '0 14px 36px rgba(15, 23, 42, 0.45)',
+            maxWidth: 460,
+          }}
+        >
+          ✓ {bridgeToast}
+        </div>
+      )}
+
+      {/* Hub-Embedded Live Simulator Preview Modal */}
+      {embedItem && (
+        <div
+          onClick={() => setEmbedItem(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1200,
+            background: 'rgba(2, 6, 23, 0.78)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={e => e.stopPropagation()}
+            style={{
+              width: '94vw',
+              height: '89vh',
+              maxWidth: 1600,
+              background: '#0F172A',
+              border: '1px solid #334155',
+              borderRadius: 12,
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 24px 72px rgba(0, 0, 0, 0.6)',
+            }}
+          >
+            {/* Embed Modal Header Bar */}
+            <div
+              style={{
+                height: 46,
+                padding: '0 14px',
+                background: '#0B1220',
+                borderBottom: '1px solid #1E293B',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexShrink: 0,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    fontWeight: 800,
+                    padding: '2px 7px',
+                    borderRadius: 4,
+                    background: 'rgba(56, 189, 248, 0.16)',
+                    color: '#38BDF8',
+                    border: '1px solid rgba(56, 189, 248, 0.35)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {isEn ? 'HUB PREVIEW' : '허브 미리보기'}
+                </span>
+                <span
+                  style={{
+                    color: '#F8FAFC',
+                    fontSize: 13.5,
+                    fontWeight: 800,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {embedItem.title}
+                </span>
+                <span style={{ color: '#94A3B8', fontSize: 11.5, whiteSpace: 'nowrap' }}>
+                  by {embedItem.authorName}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => handleOpenAsNewCase(embedItem)}
+                  style={{
+                    height: 28,
+                    padding: '0 11px',
+                    borderRadius: 6,
+                    border: '1px solid #3B82F6',
+                    background: '#1E3A8A',
+                    color: '#FFFFFF',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  📂 {isEn ? 'Open as New Case' : '새 케이스로 열기'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenInNewTab(embedItem)}
+                  style={{
+                    height: 28,
+                    padding: '0 11px',
+                    borderRadius: 6,
+                    border: '1px solid #334155',
+                    background: '#1E293B',
+                    color: '#E2E8F0',
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  ↗ {isEn ? 'Open in New Tab' : '새 창으로 열기'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEmbedItem(null)}
+                  title={isEn ? 'Close (Esc)' : '닫기 (Esc)'}
+                  style={{
+                    height: 28,
+                    width: 30,
+                    borderRadius: 6,
+                    border: '1px solid #334155',
+                    background: 'transparent',
+                    color: '#94A3B8',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                  }}
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {/* Live Embedded Simulator */}
+            <iframe
+              key={embedItem.id}
+              src={buildSimUrl(embedItem, 'embed=1')}
+              title={embedItem.title}
+              style={{
+                width: '100%',
+                flex: 1,
+                border: 'none',
+                background: '#FFFFFF',
+              }}
+            />
           </div>
         </div>
       )}

@@ -79,6 +79,12 @@ export default function Header() {
   const { user, isGuestDemo, promptGuestAuth } = useAuth();
 
   const [isMobile, setIsMobile] = useState(false);
+  const [isEmbedMode, setIsEmbedMode] = useState(false);
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      setIsEmbedMode(new URLSearchParams(window.location.search).get('embed') === '1');
+    }
+  }, [pathname]);
   const [simUiMode, setSimUiMode] = useState<SimUiMode>('modern');
   const [caseMenuOpen, setCaseMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
@@ -820,6 +826,8 @@ export default function Header() {
     isEconHandbookTool ||
     (pathname.startsWith('/equipment-design') &&
       (equipSubTab === 'psv_flare' || equipSubTab === 'compressor'));
+
+  if (isEmbedMode) return null;
 
   return (
     <header
