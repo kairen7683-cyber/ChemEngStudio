@@ -2397,6 +2397,71 @@ export function FlowsheetWorkspace({
   const [streamLabelMode, setStreamLabelMode] = useState<'full' | 'compact'>('full');
   const copiedNodeRef = useRef<{ def: FlowNodeDef; x: number; y: number } | null>(null);
 
+  const capturePfdThumbnailDataUrl = useCallback((): Promise<string | null> => {
+    return new Promise(resolve => {
+      try {
+        const rfEl = document.querySelector('.react-flow') as HTMLElement | null;
+        if (!rfEl) {
+          resolve(null);
+          return;
+        }
+        const rect = rfEl.getBoundingClientRect();
+        const w = Math.max(640, Math.round(rect.width));
+        const h = Math.max(360, Math.round(rect.height));
+        const clone = rfEl.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll('.react-flow__controls, .react-flow__minimap, .react-flow__attribution').forEach(el => el.remove());
+        const bg = document.documentElement.getAttribute('data-wb-theme') === 'dark' ? '#0F172A' : '#F6F7F2';
+        const svgStr = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><rect width="100%" height="100%" fill="${bg}"/><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;font-family:Inter,system-ui,sans-serif;">${clone.outerHTML}</div></foreignObject></svg>`;
+        const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        const timer = window.setTimeout(() => {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        }, 2500);
+        img.onload = () => {
+          window.clearTimeout(timer);
+          try {
+            const outW = 640;
+            const outH = 300;
+            const canvas = document.createElement('canvas');
+            canvas.width = outW;
+            canvas.height = outH;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              URL.revokeObjectURL(url);
+              resolve(null);
+              return;
+            }
+            ctx.fillStyle = bg;
+            ctx.fillRect(0, 0, outW, outH);
+            const scale = Math.min(outW / w, outH / h);
+            const dw = w * scale;
+            const dh = h * scale;
+            ctx.drawImage(img, (outW - dw) / 2, (outH - dh) / 2, dw, dh);
+            let dataUrl = canvas.toDataURL('image/webp', 0.82);
+            if (!dataUrl.startsWith('data:image/webp')) {
+              dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+            }
+            URL.revokeObjectURL(url);
+            resolve(dataUrl.length <= 220_000 ? dataUrl : null);
+          } catch {
+            URL.revokeObjectURL(url);
+            resolve(null);
+          }
+        };
+        img.onerror = () => {
+          window.clearTimeout(timer);
+          URL.revokeObjectURL(url);
+          resolve(null);
+        };
+        img.src = url;
+      } catch {
+        resolve(null);
+      }
+    });
+  }, []);
+
   const handleExportPfdPng = useCallback(() => {
     try {
       const rfEl = document.querySelector('.react-flow') as HTMLElement | null;
@@ -11797,6 +11862,7 @@ export function FlowsheetWorkspace({
               : 0
           }
           converged={!isSimDirty && solvedMeta.runCount > 0}
+          captureThumbnail={capturePfdThumbnailDataUrl}
           buildFlowsheetPayload={() => ({
             version: 1,
             simDefs,

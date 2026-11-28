@@ -385,6 +385,7 @@ def init_db() -> str:
 
     _ensure_column(conn, "hub_flowsheets", "post_type TEXT NOT NULL DEFAULT 'showcase'")
     _ensure_column(conn, "hub_flowsheets", "is_solved INTEGER NOT NULL DEFAULT 0")
+    _ensure_column(conn, "hub_flowsheets", "thumbnail_data TEXT NOT NULL DEFAULT ''")
 
     # Seed official Process Hub starter cards once if table is empty
     hub_count = conn.execute("SELECT COUNT(*) FROM hub_flowsheets").fetchone()[0]
@@ -3173,6 +3174,7 @@ def _serialize_hub_row(
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "previewGraph": _extract_hub_preview_graph(raw_fs) if raw_fs else None,
+        "thumbnailUrl": (row["thumbnail_data"] if "thumbnail_data" in keys and row["thumbnail_data"] else None),
     }
     if include_json:
         item["flowsheetJson"] = raw_fs
@@ -3306,13 +3308,19 @@ async def api_hub_publish(request: Request):
                     "UPDATE users SET display_name = ? WHERE id = ?",
                     (author_name, user["id"]),
                 )
+        raw_thumb = str((body or {}).get("thumbnailDataUrl") or "").strip()
+        thumb_data = ""
+        if raw_thumb and len(raw_thumb) <= 240_000:
+            if raw_thumb.startswith(("data:image/webp;base64,", "data:image/jpeg;base64,", "data:image/png;base64,")):
+                thumb_data = raw_thumb
+
         cur = conn.execute(
             """
             INSERT INTO hub_flowsheets (
                 title, description, category, post_type, is_solved, tags_json, thermo_method,
                 unit_count, stream_count, mass_error_pct, converged, is_official,
-                preset_id, author_id, author_name, flowsheet_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+                preset_id, author_id, author_name, flowsheet_json, thumbnail_data, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)
             """,
             (
                 title,
@@ -3329,6 +3337,7 @@ async def api_hub_publish(request: Request):
                 user["id"],
                 author_name,
                 fs_str,
+                thumb_data,
                 now,
                 now,
             ),

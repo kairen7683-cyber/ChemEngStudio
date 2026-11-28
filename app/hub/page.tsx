@@ -44,6 +44,7 @@ interface HubItem {
   createdAt: string;
   updatedAt: string;
   previewGraph?: { nodes: PreviewNode[]; edges: PreviewEdge[] } | null;
+  thumbnailUrl?: string | null;
 }
 
 interface HubReply {
@@ -282,21 +283,29 @@ function PfdBlueprintThumbnail({ item }: { item: HubItem }) {
         overflow: 'hidden',
       }}
     >
-      <svg
-        viewBox="0 0 340 132"
-        width="100%"
-        height="100%"
-        preserveAspectRatio="xMidYMid meet"
-        style={{ display: 'block' }}
-      >
-        <defs>
-          <pattern id={patternId} width="14" height="14" patternUnits="userSpaceOnUse">
-            <circle cx="1.5" cy="1.5" r="0.85" fill="#334155" opacity="0.7" />
-          </pattern>
-        </defs>
-        <rect width="340" height="132" fill={`url(#${patternId})`} />
-        {hasRealGraph ? renderRealGraph() : renderOfficialSchematic()}
-      </svg>
+      {item.thumbnailUrl ? (
+        <img
+          src={item.thumbnailUrl}
+          alt={item.title}
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
+      ) : (
+        <svg
+          viewBox="0 0 340 132"
+          width="100%"
+          height="100%"
+          preserveAspectRatio="xMidYMid meet"
+          style={{ display: 'block' }}
+        >
+          <defs>
+            <pattern id={patternId} width="14" height="14" patternUnits="userSpaceOnUse">
+              <circle cx="1.5" cy="1.5" r="0.85" fill="#334155" opacity="0.7" />
+            </pattern>
+          </defs>
+          <rect width="340" height="132" fill={`url(#${patternId})`} />
+          {hasRealGraph ? renderRealGraph() : renderOfficialSchematic()}
+        </svg>
+      )}
 
       {/* Top-Left HUD: Category & Official */}
       <div style={{ position: 'absolute', top: 8, left: 10, display: 'flex', alignItems: 'center', gap: 5 }}>

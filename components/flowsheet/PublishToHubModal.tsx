@@ -15,6 +15,7 @@ interface PublishToHubModalProps {
   streamCount: number;
   massErrorPct: number | null;
   converged: boolean;
+  captureThumbnail?: () => Promise<string | null>;
   buildFlowsheetPayload: () => Record<string, unknown>;
 }
 
@@ -60,6 +61,7 @@ export default function PublishToHubModal({
   streamCount,
   massErrorPct,
   converged,
+  captureThumbnail,
   buildFlowsheetPayload,
 }: PublishToHubModalProps) {
   const [title, setTitle] = useState(defaultTitle);
@@ -69,6 +71,7 @@ export default function PublishToHubModal({
   const [category, setCategory] = useState('general');
   const [tagsText, setTagsText] = useState('');
   const [asOfficial, setAsOfficial] = useState(isAdmin);
+  const [thumbnailDataUrl, setThumbnailDataUrl] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [publishedId, setPublishedId] = useState<number | null>(null);
@@ -90,8 +93,14 @@ export default function PublishToHubModal({
       setError(null);
       setPublishedId(null);
       setCopied(false);
+      setThumbnailDataUrl(null);
+      if (captureThumbnail) {
+        captureThumbnail()
+          .then(url => setThumbnailDataUrl(url))
+          .catch(() => {});
+      }
     }
-  }, [open, defaultTitle, defaultAuthorName, userEmail]);
+  }, [open, defaultTitle, defaultAuthorName, userEmail, converged, captureThumbnail]);
 
   if (!open) return null;
 
@@ -132,6 +141,7 @@ export default function PublishToHubModal({
           converged,
           asOfficial: isAdmin && asOfficial,
           flowsheetJson: payloadObj,
+          thumbnailDataUrl: thumbnailDataUrl || '',
         }),
       });
       const data = await res.json();
@@ -239,7 +249,32 @@ export default function PublishToHubModal({
             </div>
           </div>
         ) : (
-          <form onSubmit={handlePublish} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <form onSubmit={handlePublish} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 11, maxHeight: '80vh', overflowY: 'auto' }}>
+            {thumbnailDataUrl && (
+              <div style={{ borderRadius: 8, overflow: 'hidden', border: '1px solid #CBD5E1', background: '#0F172A', position: 'relative', flexShrink: 0 }}>
+                <img
+                  src={thumbnailDataUrl}
+                  alt="Captured PFD Preview"
+                  style={{ width: '100%', height: 112, objectFit: 'cover', display: 'block' }}
+                />
+                <span
+                  style={{
+                    position: 'absolute',
+                    bottom: 6,
+                    right: 8,
+                    fontSize: 9.5,
+                    fontWeight: 800,
+                    padding: '2px 7px',
+                    borderRadius: 4,
+                    background: 'rgba(15, 23, 42, 0.82)',
+                    color: '#E2E8F0',
+                    border: '1px solid #334155',
+                  }}
+                >
+                  📷 {isEn ? 'Auto-Captured Canvas Thumbnail' : '현재 시뮬레이터 화면 자동 캡처됨'}
+                </span>
+              </div>
+            )}
             {/* Live Flowsheet Snapshot Metrics */}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 10px', borderRadius: 7, background: '#F8FAFC', border: '1px solid #E2E8F0', fontSize: 11, fontFamily: 'JetBrains Mono, monospace', color: '#334155' }}>
               <span><b>{unitCount}</b> units</span>
