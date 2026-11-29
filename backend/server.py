@@ -855,6 +855,13 @@ class AdminSettingsPayload(BaseModel):
     registration_mode: Optional[Literal["invite_only", "approval", "open"]] = None
     daily_ai_limit: Optional[int] = None
     gemini_api_key: Optional[str] = None
+    google_client_id: Optional[str] = None
+
+
+class GoogleAuthPayload(BaseModel):
+    credential: str
+    remember_me: bool = True
+    signup_source: Optional[str] = None
 
 
 class AdminCreateUserPayload(BaseModel):
@@ -925,12 +932,14 @@ def api_auth_status(request: Request):
         reg_mode = get_setting(conn, "registration_mode", "invite_only")
         ai_limit = int(get_setting(conn, "daily_ai_limit", "30") or "30")
         has_gemini = bool(get_setting(conn, "gemini_api_key", "").strip())
+        google_cid = get_setting(conn, "google_client_id", "").strip()
         return {
             "authenticated": bool(user),
             "user": serialize_user(user) if user else None,
             "registration_mode": reg_mode,
             "daily_ai_limit": ai_limit,
             "has_server_gemini": has_gemini,
+            "google_client_id": google_cid,
             "local_dev_bypass": False,
         }
 
@@ -981,6 +990,86 @@ def api_auth_login(payload: LoginPayload, request: Request, response: Response):
             "user": serialize_user(refreshed),
             "device_type": device_type,
             "evicted_previous_device": evicted_previous_device,
+        }
+
+
+@app.post("/api/auth/google")
+async def api_auth_google(payload: GoogleAuthPayload, request: Request, response: Response):
+    cred = (payload.credential or "").strip()
+    if not cred or len(cred) > 8192:
+        raise HTTPException(status_code=400, detail="유효한 Google 인증 토큰이 아닙니다.")
+    with get_db() as conn:
+        google_cid = get_setting(conn, "google_client_id", "").strip()
+    if not google_cid:
+        raise HTTPException(status_code=503, detail="Google 로그인이 아직 활성화되지 않았습니다.")
+
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            r = await client.get("https://oauth2.googleapis.com/tokeninfo", params={"id_token": cred})
+        if r.status_code != 200:
+            raise HTTPException(status_code=401, detail="Google 토큰 검증에 실패했습니다.")
+        info = r.json()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(status_code=502, detail="Google 인증 서버 통신에 실패했습니다.")
+
+    aud = str(info.get("aud") or "").strip()
+    email = str(info.get("email") or "").strip().lower()
+    email_verified = str(info.get("email_verified") or "").lower() in ("true", "1")
+    if aud != google_cid or not email or not email_verified:
+        raise HTTPException(status_code=401, detail="인증된 Google 계정 정보가 올바르지 않습니다.")
+
+    with get_db() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE lower(email) = ? OR lower(username) = ? LIMIT 1",
+            (email, email),
+        ).fetchone()
+        is_new = False
+        if row:
+            if row["status"] != "active":
+                raise HTTPException(status_code=403, detail="승인 대기 중이거나 비활성화된 계정입니다.")
+            user_id = int(row["id"])
+            user_role = row["role"]
+        else:
+            reg_mode = get_setting(conn, "registration_mode", "invite_only")
+            if reg_mode == "invite_only":
+                raise HTTPException(status_code=403, detail="현재 초대코드 전용 가입 모드입니다.")
+            is_new = True
+            now = iso_now()
+            nick = generate_random_nickname()
+            status_val = "active" if reg_mode == "open" else "pending"
+            random_pw = hash_password(secrets.token_urlsafe(24))
+            src = (payload.signup_source or "google").strip()[:120]
+            cur = conn.execute(
+                """
+                INSERT INTO users (
+                    username, email, password_hash, display_name, role, status,
+                    allowed_plants, signup_source, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, 'user', ?, '["simulator_only"]', ?, ?, ?)
+                """,
+                (email, email, random_pw, nick, status_val, src, now, now),
+            )
+            user_id = int(cur.lastrowid)
+            user_role = "user"
+            if status_val != "active":
+                return {"ok": True, "pending": True, "message": "가입 신청이 접수되었습니다. 관리자 승인 후 로그인하실 수 있습니다."}
+
+        raw_token, device_type, evicted_prev = create_session_for_user(
+            conn,
+            user_id,
+            request,
+            remember_me=payload.remember_me,
+            user_role=user_role,
+        )
+        set_session_cookie(response, request, raw_token, remember_me=payload.remember_me)
+        refreshed = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return {
+            "ok": True,
+            "is_new": is_new,
+            "user": serialize_user(refreshed),
+            "device_type": device_type,
+            "evicted_previous_device": evicted_prev,
         }
 
 
@@ -1482,6 +1571,7 @@ def api_admin_overview(_admin: Optional[sqlite3.Row] = Depends(require_admin_or_
         reg_mode = get_setting(conn, "registration_mode", "invite_only")
         ai_limit = int(get_setting(conn, "daily_ai_limit", "30") or "30")
         has_gemini = bool(get_setting(conn, "gemini_api_key", "").strip())
+        google_client_id = get_setting(conn, "google_client_id", "").strip()
         sess_counts = _active_session_counts_by_user(conn)
 
         user_rows = conn.execute(
@@ -1507,6 +1597,7 @@ def api_admin_overview(_admin: Optional[sqlite3.Row] = Depends(require_admin_or_
             "registration_mode": reg_mode,
             "daily_ai_limit": ai_limit,
             "has_gemini_key": has_gemini,
+            "google_client_id": google_client_id,
             "users": [
                 {
                     **serialize_user(r),
@@ -1546,6 +1637,8 @@ def api_admin_settings(
             set_setting(conn, "daily_ai_limit", str(max(0, min(10000, payload.daily_ai_limit))))
         if payload.gemini_api_key is not None:
             set_setting(conn, "gemini_api_key", payload.gemini_api_key.strip())
+        if payload.google_client_id is not None:
+            set_setting(conn, "google_client_id", payload.google_client_id.strip())
     return {"ok": True}
 
 

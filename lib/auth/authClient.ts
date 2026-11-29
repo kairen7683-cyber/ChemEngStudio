@@ -34,6 +34,7 @@ export interface AuthStatusResponse {
   registration_mode: RegistrationMode;
   daily_ai_limit: number;
   has_server_gemini?: boolean;
+  google_client_id?: string;
   local_dev_bypass?: boolean;
 }
 
@@ -522,6 +523,34 @@ export async function registerUserAccount(payload: {
   return data;
 }
 
+export async function loginWithGoogle(
+  credential: string,
+  rememberMe = true,
+  signupSource?: string
+): Promise<{
+  ok: boolean;
+  is_new_user?: boolean;
+  user?: UserProfile;
+  device_type?: 'desktop' | 'mobile';
+}> {
+  const res = await fetch('/api/auth/google', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      credential,
+      remember_me: rememberMe,
+      signup_source: signupSource || '',
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.detail || 'Google 로그인에 실패했습니다.');
+  }
+  markClientSessionMode(rememberMe);
+  return data;
+}
+
 export async function fetchMySessions(): Promise<ActiveDeviceSession[]> {
   const res = await fetch('/api/auth/sessions', {
     credentials: 'include',
@@ -594,6 +623,7 @@ export async function adminFetchOverview(): Promise<{
   registration_mode: RegistrationMode;
   daily_ai_limit: number;
   has_gemini_key: boolean;
+  google_client_id?: string;
   users: AdminUserSummary[];
   invites: InviteCodeItem[];
 }> {
@@ -607,6 +637,7 @@ export async function adminUpdateSettings(patch: {
   registration_mode?: RegistrationMode;
   daily_ai_limit?: number;
   gemini_api_key?: string;
+  google_client_id?: string;
 }): Promise<void> {
   const res = await fetch('/api/admin/settings', {
     method: 'PUT',

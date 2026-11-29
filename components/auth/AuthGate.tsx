@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   getRememberMePreference,
+  loginWithGoogle,
   loginWithPassword,
   registerUserAccount,
   captureAndGetSignupSource,
@@ -53,8 +54,8 @@ function RememberMeOption({
       <span style={{ fontSize: 10.5, fontWeight: 600, color: checked ? '#1D4ED8' : '#64748B' }}>
         {checked
           ? isEn
-            ? 'Stay signed in for 14 days'
-            : '14일간 자동 로그인'
+            ? 'Stay signed in for 60 days'
+            : '60일간 자동 로그인'
           : isEn
             ? 'Sign out when closed'
             : '창·앱 닫으면 로그아웃'}
@@ -75,6 +76,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     isGuestDemo,
     enterGuestDemo,
     registrationMode,
+    googleClientId,
     authError,
     refreshAuthAndHydrate,
     handleLoginSuccess,
@@ -134,6 +136,94 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
   const [formError, setFormError] = useState<string | null>(null);
   const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [rememberMe, setRememberMe] = useState<boolean>(true);
+  const [googleBusy, setGoogleBusy] = useState<boolean>(false);
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const rememberMeRef = useRef<boolean>(rememberMe);
+  rememberMeRef.current = rememberMe;
+
+  useEffect(() => {
+    if (!authModalOpen || !googleClientId || typeof window === 'undefined') return;
+    let cancelled = false;
+
+    const initGoogleButton = () => {
+      if (cancelled || !googleBtnRef.current) return;
+      const g = (window as unknown as {
+        google?: {
+          accounts?: {
+            id?: {
+              initialize: (cfg: {
+                client_id: string;
+                callback: (resp: { credential?: string }) => void;
+              }) => void;
+              renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
+            };
+          };
+        };
+      }).google;
+      if (!g?.accounts?.id) return;
+      g.accounts.id.initialize({
+        client_id: googleClientId,
+        callback: async (resp: { credential?: string }) => {
+          if (!resp?.credential) return;
+          setFormError(null);
+          setFormSuccess(null);
+          setGoogleBusy(true);
+          try {
+            await loginWithGoogle(
+              resp.credential,
+              rememberMeRef.current,
+              captureAndGetSignupSource()
+            );
+            setAuthModalOpen(false);
+            await handleLoginSuccess();
+          } catch (err) {
+            setFormError(
+              err instanceof Error
+                ? err.message
+                : isEn
+                  ? 'Google sign-in failed.'
+                  : 'Google 로그인에 실패했습니다.'
+            );
+          } finally {
+            setGoogleBusy(false);
+          }
+        },
+      });
+      googleBtnRef.current.innerHTML = '';
+      g.accounts.id.renderButton(googleBtnRef.current, {
+        theme: 'outline',
+        size: 'large',
+        width: 360,
+        text: tab === 'register' ? 'signup_with' : 'continue_with',
+        shape: 'rectangular',
+        locale: isEn ? 'en' : 'ko',
+      });
+    };
+
+    const existing = document.getElementById('google-gsi-client') as HTMLScriptElement | null;
+    if (existing) {
+      if ((window as unknown as { google?: { accounts?: { id?: unknown } } }).google?.accounts?.id) {
+        initGoogleButton();
+      } else {
+        existing.addEventListener('load', initGoogleButton);
+      }
+      return () => {
+        cancelled = true;
+        existing.removeEventListener('load', initGoogleButton);
+      };
+    }
+
+    const script = document.createElement('script');
+    script.id = 'google-gsi-client';
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = initGoogleButton;
+    document.head.appendChild(script);
+    return () => {
+      cancelled = true;
+    };
+  }, [authModalOpen, googleClientId, tab, isEn, handleLoginSuccess]);
 
   useEffect(() => {
     setRememberMe(getRememberMePreference());
@@ -627,6 +717,41 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
               }}
             >
               {formSuccess}
+            </div>
+          )}
+
+          {googleClientId && (
+            <div style={{ marginBottom: 14 }}>
+              <div
+                ref={googleBtnRef}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'center',
+                  minHeight: 42,
+                  opacity: googleBusy ? 0.6 : 1,
+                  pointerEvents: googleBusy ? 'none' : 'auto',
+                }}
+              />
+              {googleBusy && (
+                <div style={{ textAlign: 'center', fontSize: 11.5, color: '#2563EB', marginTop: 6, fontWeight: 700 }}>
+                  {isEn ? 'Signing in with Google...' : 'Google 계정으로 로그인 중...'}
+                </div>
+              )}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginTop: 14,
+                  color: '#94A3B8',
+                  fontSize: 11,
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ flex: 1, height: 1, background: '#E2E8F0' }} />
+                <span>{isEn ? 'or continue with email' : '또는 이메일로 계속하기'}</span>
+                <span style={{ flex: 1, height: 1, background: '#E2E8F0' }} />
+              </div>
             </div>
           )}
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'chemeng-shell-v145';
+const CACHE_NAME = 'chemeng-shell-v146';
 const PRECACHE_URLS = [
   '/manifest.json',
   '/icon-192-v2.png',

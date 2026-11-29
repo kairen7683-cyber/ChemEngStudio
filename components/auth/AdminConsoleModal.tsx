@@ -457,6 +457,7 @@ export default function AdminConsoleModal() {
   const [aiLimit, setAiLimit] = useState(30);
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
   const [newGeminiKey, setNewGeminiKey] = useState('');
+  const [googleClientId, setGoogleClientId] = useState('');
   const [users, setUsers] = useState<AdminUserSummary[]>([]);
   const [invites, setInvites] = useState<InviteCodeItem[]>([]);
   const [feedbackItems, setFeedbackItems] = useState<BetaFeedbackItem[]>([]);
@@ -508,6 +509,7 @@ export default function AdminConsoleModal() {
       setRegMode(ov.registration_mode);
       setAiLimit(ov.daily_ai_limit);
       setHasGeminiKey(ov.has_gemini_key);
+      setGoogleClientId(ov.google_client_id || '');
       setUsers(ov.users);
       setInvites(ov.invites);
       setFeedbackItems(fb);
@@ -583,16 +585,18 @@ export default function AdminConsoleModal() {
     e.preventDefault();
     setAdminMsg(null);
     try {
-      const patch: { daily_ai_limit: number; gemini_api_key?: string } = {
+      const patch: { daily_ai_limit: number; gemini_api_key?: string; google_client_id?: string } = {
         daily_ai_limit: Math.max(0, Number(aiLimit) || 0),
+        google_client_id: googleClientId.trim(),
       };
       if (newGeminiKey.trim()) {
         patch.gemini_api_key = newGeminiKey.trim();
       }
       await adminUpdateSettings(patch);
       setNewGeminiKey('');
-      setAdminMsg({ type: 'ok', text: 'AI 호출 한도 및 서버 API 설정이 저장되었습니다.' });
+      setAdminMsg({ type: 'ok', text: 'AI 호출 한도 및 API/Google 로그인 설정이 저장되었습니다.' });
       await loadAdminOverview();
+      await refreshAuthAndHydrate();
     } catch (err) {
       setAdminMsg({ type: 'err', text: err instanceof Error ? err.message : 'AI 설정 저장 실패' });
     }
@@ -1483,7 +1487,7 @@ export default function AdminConsoleModal() {
                   style={{ padding: 13, borderRadius: 10, border: '1px solid #E2E8F0', background: '#F8FAFC', display: 'flex', flexDirection: 'column', gap: 8 }}
                 >
                   <div style={{ fontSize: 12, fontWeight: 900, color: '#0F172A' }}>
-                    2. AI 호출 쿼터 & 서버 Gemini 키 ({hasGeminiKey ? '등록됨 ✓' : '미등록'})
+                    2. AI 호출 쿼터 · 서버 Gemini 키 ({hasGeminiKey ? '등록됨 ✓' : '미등록'}) · Google 로그인 ({googleClientId.trim() ? '활성 ✓' : '미설정'})
                   </div>
                   <label style={{ fontSize: 11, color: '#475569', fontWeight: 700 }}>
                     사용자 일일 AI 최대 호출 횟수 (0이면 AI 비활성):
@@ -1503,6 +1507,13 @@ export default function AdminConsoleModal() {
                     placeholder={hasGeminiKey ? '새 Gemini Key 입력 시 교체 (비우면 유지)' : '서버 공용 Gemini API Key 입력'}
                     style={{ padding: '7px 9px', borderRadius: 6, border: '1px solid #CBD5E1', fontSize: 11.5 }}
                   />
+                  <input
+                    type="text"
+                    value={googleClientId}
+                    onChange={e => setGoogleClientId(e.target.value)}
+                    placeholder="Google OAuth Client ID (예: 123456-abc.apps.googleusercontent.com)"
+                    style={{ padding: '7px 9px', borderRadius: 6, border: '1px solid #CBD5E1', fontSize: 11.5 }}
+                  />
                   <button
                     type="submit"
                     style={{
@@ -1517,7 +1528,7 @@ export default function AdminConsoleModal() {
                       alignSelf: 'flex-start',
                     }}
                   >
-                    AI 설정 저장
+                    AI · Google 로그인 설정 저장
                   </button>
                 </form>
               </div>

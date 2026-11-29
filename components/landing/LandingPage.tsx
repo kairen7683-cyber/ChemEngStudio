@@ -444,6 +444,64 @@ function CheckMarkIcon({ size = 14 }: { size?: number }) {
 }
 
 function HeroPfdPreview({ lang }: { lang: Lang }) {
+  const [viewMode, setViewMode] = useState<'desktop' | 'mobile' | 'video'>('desktop');
+  const [hasVideo, setHasVideo] = useState(false);
+  const [demoStep, setDemoStep] = useState(0);
+
+  const demoSteps = [
+    {
+      tag: 'E-101',
+      ko: '1/4 · Feed 예열 (E-101 TEMA BEM · 45°C → 118°C)',
+      en: '1/4 · Feed Preheater (E-101 TEMA BEM · 45°C → 118°C)',
+      metric: 'U = 612 W/m²K',
+    },
+    {
+      tag: 'R-101',
+      ko: '2/4 · 반응기 해석 (R-101 RGibbs · 185°C · Conv 98.4%)',
+      en: '2/4 · Reactor Solver (R-101 RGibbs · 185°C · Conv 98.4%)',
+      metric: 'ΔH = -42.6 kJ/mol',
+    },
+    {
+      tag: 'C-101',
+      ko: '3/4 · 32단 MESH 증류탑 수렴 (Distillate 99.8 wt%)',
+      en: '3/4 · 32-Stage MESH Column Converged (99.8 wt%)',
+      metric: 'RR = 2.4 · 1.4e-7',
+    },
+    {
+      tag: 'PSV-101',
+      ko: '4/4 · PSV-101 (API 520) & TEMA Excel 데이터시트 출력',
+      en: '4/4 · PSV-101 (API 520) & Official TEMA .xlsx Export',
+      metric: 'CONVERGED ✓',
+    },
+  ];
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setDemoStep(prev => (prev + 1) % 4);
+    }, 2800);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    fetch('/demo/chemplant-shorts.mp4', { method: 'HEAD' })
+      .then(res => {
+        if (alive && res.ok) setHasVideo(true);
+      })
+      .catch(() => {
+        // Optional shorts MP4 not uploaded yet — stay on animated interactive PFD
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const activeStep = demoSteps[demoStep];
+  const hiE101 = demoStep === 0;
+  const hiR101 = demoStep === 1;
+  const hiC101 = demoStep === 2;
+  const hiPsv = demoStep === 3;
+
   return (
     <div
       style={{
@@ -454,221 +512,487 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
         boxShadow: '0 24px 60px rgba(0, 0, 0, 0.45)',
       }}
     >
-      {/* Window Chrome */}
+      {/* Window Chrome + Desktop/Mobile/Video Switcher */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          padding: '10px 14px',
+          gap: 8,
+          flexWrap: 'wrap',
+          padding: '9px 12px',
           background: '#0F172A',
           borderBottom: '1px solid #1E293B',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ display: 'inline-flex', gap: 5 }}>
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#475569' }} />
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#475569' }} />
-            <span style={{ width: 8, height: 8, borderRadius: 99, background: '#475569' }} />
-          </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 99,
+              background: '#22C55E',
+              boxShadow: '0 0 8px rgba(34, 197, 94, 0.75)',
+            }}
+          />
           <span
             style={{
               fontFamily: 'JetBrains Mono, monospace',
-              fontSize: 11,
-              color: '#94A3B8',
+              fontSize: 10.5,
+              fontWeight: 700,
+              color: '#CBD5E1',
               letterSpacing: '0.02em',
             }}
           >
-            PFD-100 · MESH + TEMA + API 520
+            LIVE DEMO · PFD-100
           </span>
         </div>
+
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0B1220', padding: 3, borderRadius: 7, border: '1px solid #1E293B' }}>
+          <button
+            type="button"
+            onClick={() => setViewMode('desktop')}
+            style={{
+              border: 'none',
+              borderRadius: 5,
+              padding: '3px 8px',
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: viewMode === 'desktop' ? '#1E3A8A' : 'transparent',
+              color: viewMode === 'desktop' ? '#FFFFFF' : '#94A3B8',
+            }}
+          >
+            {lang === 'ko' ? '💻 데스크톱' : '💻 Desktop'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('mobile')}
+            style={{
+              border: 'none',
+              borderRadius: 5,
+              padding: '3px 8px',
+              fontSize: 10.5,
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: viewMode === 'mobile' ? '#0F766E' : 'transparent',
+              color: viewMode === 'mobile' ? '#FFFFFF' : '#94A3B8',
+            }}
+          >
+            {lang === 'ko' ? '📱 스마트폰' : '📱 Mobile'}
+          </button>
+          {hasVideo && (
+            <button
+              type="button"
+              onClick={() => setViewMode('video')}
+              style={{
+                border: 'none',
+                borderRadius: 5,
+                padding: '3px 8px',
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: viewMode === 'video' ? '#7C3AED' : 'transparent',
+                color: viewMode === 'video' ? '#FFFFFF' : '#94A3B8',
+              }}
+            >
+              {lang === 'ko' ? '🎬 쇼츠 영상' : '🎬 Shorts'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Live Step Ticker Bar */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          padding: '7px 14px',
+          background: '#111C33',
+          borderBottom: '1px solid #1E293B',
+        }}
+      >
+        <span
+          style={{
+            fontSize: 11,
+            fontWeight: 700,
+            color: '#E2E8F0',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
+          {lang === 'ko' ? activeStep.ko : activeStep.en}
+        </span>
         <span
           style={{
             fontFamily: 'JetBrains Mono, monospace',
             fontSize: 10,
             fontWeight: 700,
-            color: '#CBD5E1',
-            background: '#1E293B',
-            border: '1px solid #334155',
+            color: '#34D399',
+            background: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid rgba(52, 211, 153, 0.35)',
             borderRadius: 4,
             padding: '2px 7px',
+            flexShrink: 0,
           }}
         >
-          CONVERGED · 1.4e-7
+          {activeStep.metric}
         </span>
       </div>
 
-      {/* Monochrome Engineering Schematic SVG */}
-      <div style={{ padding: '16px 14px 12px', background: '#0B1220' }}>
-        <svg
-          viewBox="0 0 540 248"
-          width="100%"
-          style={{ display: 'block', height: 'auto' }}
-          role="img"
-          aria-label={
-            lang === 'ko'
-              ? 'ChemPlant Studio 공정 플로우시트 및 장치 설계 미리보기'
-              : 'ChemPlant Studio process flowsheet and equipment preview'
-          }
+      {/* Main Preview Viewport */}
+      {viewMode === 'video' && hasVideo ? (
+        <div style={{ padding: 12, background: '#0B1220' }}>
+          <video
+            src="/demo/chemplant-shorts.mp4"
+            autoPlay
+            muted
+            loop
+            playsInline
+            controls
+            style={{
+              width: '100%',
+              maxHeight: 268,
+              borderRadius: 8,
+              display: 'block',
+              background: '#020617',
+              objectFit: 'contain',
+            }}
+          />
+        </div>
+      ) : viewMode === 'mobile' ? (
+        <div
+          style={{
+            padding: '14px 14px 12px',
+            background: 'radial-gradient(circle at 50% 25%, #162447 0%, #0B1220 75%)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 18,
+            flexWrap: 'wrap',
+            minHeight: 276,
+          }}
         >
-          <defs>
-            <pattern id="cp-pfd-grid" width="20" height="20" patternUnits="userSpaceOnUse">
-              <path
-                d="M 20 0 L 0 0 0 20"
-                fill="none"
-                stroke="#1E293B"
-                strokeWidth="0.7"
-              />
-            </pattern>
-            <marker
-              id="cp-arrow"
-              viewBox="0 0 8 8"
-              refX="6"
-              refY="4"
-              markerWidth="6"
-              markerHeight="6"
-              orient="auto"
+          {/* Realistic Smartphone Frame */}
+          <div
+            style={{
+              width: 174,
+              borderRadius: 24,
+              border: '3px solid #475569',
+              background: '#020617',
+              padding: '8px 8px 10px',
+              boxShadow: '0 16px 36px rgba(0, 0, 0, 0.55)',
+              flexShrink: 0,
+            }}
+          >
+            {/* Notch */}
+            <div style={{ width: 48, height: 5, borderRadius: 99, background: '#334155', margin: '0 auto 7px' }} />
+            {/* Mobile App Top Bar */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '4px 6px',
+                borderRadius: 6,
+                background: '#0F172A',
+                border: '1px solid #1E293B',
+                marginBottom: 6,
+              }}
             >
-              <path d="M 0 1 L 7 4 L 0 7 Z" fill="#94A3B8" />
-            </marker>
-          </defs>
+              <span style={{ fontSize: 8.5, fontWeight: 800, color: '#F8FAFC' }}>ChemPlant</span>
+              <span
+                style={{
+                  fontSize: 7.5,
+                  fontWeight: 800,
+                  color: '#34D399',
+                  background: 'rgba(16, 185, 129, 0.16)',
+                  padding: '1px 5px',
+                  borderRadius: 99,
+                }}
+              >
+                SOLVED
+              </span>
+            </div>
+            {/* Mini Touch PFD Canvas */}
+            <div
+              style={{
+                background: '#0B1220',
+                border: '1px solid #1E293B',
+                borderRadius: 8,
+                padding: '6px 4px',
+                marginBottom: 6,
+              }}
+            >
+              <svg viewBox="0 0 156 84" width="100%" style={{ display: 'block' }}>
+                <line x1="8" y1="42" x2="36" y2="42" stroke="#38BDF8" strokeWidth="1.8" className="cp-stream-flow" />
+                <circle cx="48" cy="42" r="11" fill="#0F172A" stroke={hiE101 ? '#38BDF8' : '#CBD5E1'} strokeWidth="1.5" />
+                <text x="48" y="45" textAnchor="middle" fill="#F8FAFC" fontSize="6.5" fontFamily="JetBrains Mono, monospace">E-101</text>
+                <line x1="59" y1="42" x2="86" y2="42" stroke="#38BDF8" strokeWidth="1.8" className="cp-stream-flow" />
+                <rect x="90" y="16" width="22" height="52" rx="8" fill="#0F172A" stroke={hiC101 ? '#34D399' : '#F8FAFC'} strokeWidth="1.6" />
+                <text x="101" y="44" textAnchor="middle" fill="#F8FAFC" fontSize="6.5" fontFamily="JetBrains Mono, monospace">C-101</text>
+                <line x1="112" y1="24" x2="146" y2="24" stroke="#34D399" strokeWidth="1.6" className="cp-stream-flow" />
+                <line x1="112" y1="60" x2="146" y2="60" stroke="#F59E0B" strokeWidth="1.6" className="cp-stream-flow" />
+                <text x="130" y="19" textAnchor="middle" fill="#34D399" fontSize="6" fontFamily="JetBrains Mono, monospace">99.8%</text>
+              </svg>
+            </div>
+            {/* Live Stream Telemetry Rows */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 7 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8, color: '#CBD5E1', background: '#0F172A', padding: '4px 6px', borderRadius: 5, fontFamily: 'JetBrains Mono, monospace' }}>
+                <span>S-04 Distillate</span>
+                <span style={{ color: '#34D399', fontWeight: 700 }}>64.2°C</span>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 8, color: '#CBD5E1', background: '#0F172A', padding: '4px 6px', borderRadius: 5, fontFamily: 'JetBrains Mono, monospace' }}>
+                <span>Q_reb / Q_cond</span>
+                <span style={{ color: '#60A5FA', fontWeight: 700 }}>1.84 MW</span>
+              </div>
+            </div>
+            {/* Mobile Action Pill */}
+            <div
+              style={{
+                textAlign: 'center',
+                fontSize: 8.5,
+                fontWeight: 800,
+                color: '#FFFFFF',
+                background: '#1D4ED8',
+                borderRadius: 6,
+                padding: '5px 6px',
+              }}
+            >
+              ▶ Run Flowsheet · Export .xlsx
+            </div>
+          </div>
 
-          <rect x="0" y="0" width="540" height="248" fill="url(#cp-pfd-grid)" rx="6" />
+          {/* Mobile Highlight Copy */}
+          <div style={{ flex: '1 1 220px', maxWidth: 260 }}>
+            <div
+              style={{
+                display: 'inline-block',
+                fontSize: 10,
+                fontWeight: 800,
+                color: '#5EEAD4',
+                background: 'rgba(15, 118, 110, 0.25)',
+                border: '1px solid rgba(94, 234, 212, 0.35)',
+                borderRadius: 999,
+                padding: '2px 8px',
+                marginBottom: 8,
+              }}
+            >
+              {lang === 'ko' ? '모바일 · 태블릿 PWA 완벽 대응' : 'MOBILE · TABLET PWA READY'}
+            </div>
+            <div style={{ fontSize: 14, fontWeight: 800, color: '#F8FAFC', lineHeight: 1.35, marginBottom: 8 }}>
+              {lang === 'ko'
+                ? '현장·이동 중 스마트폰에서도 바로 공정 계산'
+                : 'Run Full Process Simulations Right on Your Phone'}
+            </div>
+            <ul style={{ margin: 0, paddingLeft: 16, fontSize: 11.5, color: '#CBD5E1', lineHeight: 1.65 }}>
+              <li>{lang === 'ko' ? '별도 설치 없이 모바일 브라우저 즉시 실행' : 'Zero install — instant mobile browser launch'}</li>
+              <li>{lang === 'ko' ? 'PC·스마트폰 실시간 클라우드 자동 동기화' : 'Auto cloud sync across PC, tablet & phone'}</li>
+              <li>{lang === 'ko' ? '터치로 스트림 확인 · 증류탑·PSV 즉시 검토' : 'Touch-friendly PFD, column & PSV checks on site'}</li>
+            </ul>
+          </div>
+        </div>
+      ) : (
+        /* Animated Engineering Schematic SVG */
+        <div style={{ padding: '14px 14px 10px', background: '#0B1220' }}>
+          <svg
+            viewBox="0 0 540 248"
+            width="100%"
+            style={{ display: 'block', height: 'auto' }}
+            role="img"
+            aria-label={
+              lang === 'ko'
+                ? 'ChemPlant Studio 공정 플로우시트 및 장치 설계 미리보기'
+                : 'ChemPlant Studio process flowsheet and equipment preview'
+            }
+          >
+            <defs>
+              <pattern id="cp-pfd-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                <path
+                  d="M 20 0 L 0 0 0 20"
+                  fill="none"
+                  stroke="#1E293B"
+                  strokeWidth="0.7"
+                />
+              </pattern>
+              <marker
+                id="cp-arrow"
+                viewBox="0 0 8 8"
+                refX="6"
+                refY="4"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto"
+              >
+                <path d="M 0 1 L 7 4 L 0 7 Z" fill="#94A3B8" />
+              </marker>
+            </defs>
 
-          {/* Stream S-01 Feed -> E-101 */}
-          <line x1="20" y1="124" x2="86" y2="124" stroke="#94A3B8" strokeWidth="1.6" markerEnd="url(#cp-arrow)" />
-          <text x="24" y="114" fill="#CBD5E1" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
-            S-01 FEED
-          </text>
-          <text x="24" y="140" fill="#64748B" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
-            45°C · 12.5 bar
-          </text>
+            <rect x="0" y="0" width="540" height="248" fill="url(#cp-pfd-grid)" rx="6" />
 
-          {/* E-101 Feed Preheater (HEX symbol) */}
-          <circle cx="110" cy="124" r="20" fill="#0F172A" stroke="#E2E8F0" strokeWidth="1.6" />
-          <polyline
-            points="93,124 101,124 106,115 114,133 119,124 127,124"
-            fill="none"
-            stroke="#94A3B8"
-            strokeWidth="1.4"
-          />
-          <text x="110" y="158" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-            E-101
-          </text>
-          <text x="110" y="170" textAnchor="middle" fill="#64748B" fontSize="8" fontFamily="JetBrains Mono, monospace">
-            TEMA BEM
-          </text>
+            {/* Stream S-01 Feed -> E-101 */}
+            <line x1="20" y1="124" x2="86" y2="124" stroke="#38BDF8" strokeWidth="1.9" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
+            <text x="24" y="114" fill="#CBD5E1" fontSize="9.5" fontFamily="JetBrains Mono, monospace">
+              S-01 FEED
+            </text>
+            <text x="24" y="140" fill="#64748B" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
+              45°C · 12.5 bar
+            </text>
 
-          {/* Stream S-02 -> R-101 */}
-          <line x1="130" y1="124" x2="178" y2="124" stroke="#94A3B8" strokeWidth="1.6" markerEnd="url(#cp-arrow)" />
+            {/* E-101 Feed Preheater (HEX symbol) */}
+            <circle cx="110" cy="124" r="20" fill={hiE101 ? '#172554' : '#0F172A'} stroke={hiE101 ? '#38BDF8' : '#E2E8F0'} strokeWidth={hiE101 ? '2.4' : '1.6'} />
+            <polyline
+              points="93,124 101,124 106,115 114,133 119,124 127,124"
+              fill="none"
+              stroke={hiE101 ? '#7DD3FC' : '#94A3B8'}
+              strokeWidth="1.4"
+            />
+            <text x="110" y="158" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              E-101
+            </text>
+            <text x="110" y="170" textAnchor="middle" fill={hiE101 ? '#38BDF8' : '#64748B'} fontSize="8" fontFamily="JetBrains Mono, monospace">
+              TEMA BEM
+            </text>
 
-          {/* R-101 Reactor */}
-          <rect x="184" y="84" width="46" height="80" rx="18" fill="#0F172A" stroke="#E2E8F0" strokeWidth="1.6" />
-          <line x1="184" y1="106" x2="230" y2="106" stroke="#334155" strokeWidth="1" strokeDasharray="3 2" />
-          <line x1="184" y1="142" x2="230" y2="142" stroke="#334155" strokeWidth="1" strokeDasharray="3 2" />
-          <text x="207" y="128" textAnchor="middle" fill="#CBD5E1" fontSize="9" fontFamily="JetBrains Mono, monospace">
-            RGibbs
-          </text>
-          <text x="207" y="179" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-            R-101
-          </text>
-          <text x="207" y="191" textAnchor="middle" fill="#64748B" fontSize="8" fontFamily="JetBrains Mono, monospace">
-            185°C · 98.4%
-          </text>
+            {/* Stream S-02 -> R-101 */}
+            <line x1="130" y1="124" x2="178" y2="124" stroke="#38BDF8" strokeWidth="1.9" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
 
-          {/* PSV-101 Relief Valve to Flare Header */}
-          <polyline
-            points="207,84 207,40 315,40"
-            fill="none"
-            stroke="#64748B"
-            strokeWidth="1.3"
-            strokeDasharray="4 2"
-            markerEnd="url(#cp-arrow)"
-          />
-          <polygon points="200,56 214,56 207,66" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.3" />
-          <text x="220" y="34" fill="#94A3B8" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
-            PSV-101 → FLARE HEADER (API 521)
-          </text>
+            {/* R-101 Reactor */}
+            <rect x="184" y="84" width="46" height="80" rx="18" fill={hiR101 ? '#1E1B4B' : '#0F172A'} stroke={hiR101 ? '#818CF8' : '#E2E8F0'} strokeWidth={hiR101 ? '2.4' : '1.6'} />
+            <line x1="184" y1="106" x2="230" y2="106" stroke="#334155" strokeWidth="1" strokeDasharray="3 2" />
+            <line x1="184" y1="142" x2="230" y2="142" stroke="#334155" strokeWidth="1" strokeDasharray="3 2" />
+            <text x="207" y="128" textAnchor="middle" fill={hiR101 ? '#C7D2FE' : '#CBD5E1'} fontSize="9" fontFamily="JetBrains Mono, monospace">
+              RGibbs
+            </text>
+            <text x="207" y="179" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              R-101
+            </text>
+            <text x="207" y="191" textAnchor="middle" fill={hiR101 ? '#818CF8' : '#64748B'} fontSize="8" fontFamily="JetBrains Mono, monospace">
+              185°C · 98.4%
+            </text>
 
-          {/* Stream S-03 -> C-101 */}
-          <line x1="230" y1="124" x2="292" y2="124" stroke="#94A3B8" strokeWidth="1.6" markerEnd="url(#cp-arrow)" />
+            {/* PSV-101 Relief Valve to Flare Header */}
+            <polyline
+              points="207,84 207,40 315,40"
+              fill="none"
+              stroke={hiPsv ? '#F59E0B' : '#64748B'}
+              strokeWidth={hiPsv ? '1.9' : '1.3'}
+              className={hiPsv ? 'cp-stream-flow' : undefined}
+              strokeDasharray="4 2"
+              markerEnd="url(#cp-arrow)"
+            />
+            <polygon points="200,56 214,56 207,66" fill="#0F172A" stroke={hiPsv ? '#FBBF24' : '#CBD5E1'} strokeWidth="1.5" />
+            <text x="220" y="34" fill={hiPsv ? '#FBBF24' : '#94A3B8'} fontSize="8.5" fontFamily="JetBrains Mono, monospace">
+              PSV-101 → FLARE HEADER (API 521)
+            </text>
 
-          {/* C-101 Distillation Column */}
-          <rect x="298" y="64" width="44" height="128" rx="18" fill="#0F172A" stroke="#F8FAFC" strokeWidth="1.8" />
-          <line x1="298" y1="90" x2="342" y2="90" stroke="#475569" strokeWidth="1" />
-          <line x1="298" y1="112" x2="342" y2="112" stroke="#475569" strokeWidth="1" />
-          <line x1="298" y1="134" x2="342" y2="134" stroke="#475569" strokeWidth="1" />
-          <line x1="298" y1="156" x2="342" y2="156" stroke="#475569" strokeWidth="1" />
-          <text x="320" y="208" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
-            C-101
-          </text>
-          <text x="320" y="220" textAnchor="middle" fill="#64748B" fontSize="8" fontFamily="JetBrains Mono, monospace">
-            32 STG · MESH
-          </text>
+            {/* Stream S-03 -> C-101 */}
+            <line x1="230" y1="124" x2="292" y2="124" stroke="#60A5FA" strokeWidth="1.9" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
 
-          {/* Overhead -> E-102 Condenser -> D-101 Reflux Drum */}
-          <polyline points="320,64 320,48 398,48 398,74" fill="none" stroke="#94A3B8" strokeWidth="1.4" markerEnd="url(#cp-arrow)" />
-          <circle cx="398" cy="92" r="14" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
-          <polyline points="387,92 393,92 396,86 400,98 403,92 409,92" fill="none" stroke="#94A3B8" strokeWidth="1.2" />
-          <text x="420" y="95" fill="#CBD5E1" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
-            E-102
-          </text>
+            {/* C-101 Distillation Column */}
+            <rect x="298" y="64" width="44" height="128" rx="18" fill={hiC101 ? '#064E3B' : '#0F172A'} stroke={hiC101 ? '#34D399' : '#F8FAFC'} strokeWidth={hiC101 ? '2.5' : '1.8'} />
+            <line x1="298" y1="90" x2="342" y2="90" stroke="#475569" strokeWidth="1" />
+            <line x1="298" y1="112" x2="342" y2="112" stroke="#475569" strokeWidth="1" />
+            <line x1="298" y1="134" x2="342" y2="134" stroke="#475569" strokeWidth="1" />
+            <line x1="298" y1="156" x2="342" y2="156" stroke="#475569" strokeWidth="1" />
+            <text x="320" y="208" textAnchor="middle" fill="#F8FAFC" fontSize="9.5" fontWeight="700" fontFamily="JetBrains Mono, monospace">
+              C-101
+            </text>
+            <text x="320" y="220" textAnchor="middle" fill={hiC101 ? '#34D399' : '#64748B'} fontSize="8" fontFamily="JetBrains Mono, monospace">
+              32 STG · MESH
+            </text>
 
-          {/* Distillate Product */}
-          <line x1="398" y1="106" x2="398" y2="124" stroke="#94A3B8" strokeWidth="1.4" />
-          <rect x="380" y="124" width="36" height="18" rx="7" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.4" />
-          <text x="398" y="136" textAnchor="middle" fill="#94A3B8" fontSize="7.5" fontFamily="JetBrains Mono, monospace">
-            D-101
-          </text>
-          {/* Reflux back */}
-          <polyline points="380,133 360,133 360,82 346,82" fill="none" stroke="#64748B" strokeWidth="1.2" markerEnd="url(#cp-arrow)" />
-          {/* Distillate out */}
-          <line x1="416" y1="133" x2="514" y2="133" stroke="#E2E8F0" strokeWidth="1.6" markerEnd="url(#cp-arrow)" />
-          <text x="434" y="125" fill="#F8FAFC" fontSize="9" fontFamily="JetBrains Mono, monospace">
-            S-04 OVERHEAD
-          </text>
-          <text x="434" y="147" fill="#64748B" fontSize="8" fontFamily="JetBrains Mono, monospace">
-            99.8 wt% · 64.2°C
-          </text>
+            {/* Overhead -> E-102 Condenser -> D-101 Reflux Drum */}
+            <polyline points="320,64 320,48 398,48 398,74" fill="none" stroke="#34D399" strokeWidth="1.6" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
+            <circle cx="398" cy="92" r="14" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.5" />
+            <polyline points="387,92 393,92 396,86 400,98 403,92 409,92" fill="none" stroke="#94A3B8" strokeWidth="1.2" />
+            <text x="420" y="95" fill="#CBD5E1" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
+              E-102
+            </text>
 
-          {/* Bottoms -> E-103 Reboiler -> Bottoms Out */}
-          <polyline points="320,192 320,232 418,232" fill="none" stroke="#94A3B8" strokeWidth="1.4" />
-          <circle cx="432" cy="232" r="12" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.4" />
-          <line x1="444" y1="232" x2="514" y2="232" stroke="#94A3B8" strokeWidth="1.5" markerEnd="url(#cp-arrow)" />
-          <text x="452" y="224" fill="#CBD5E1" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
-            S-05 BOTTOMS
-          </text>
-        </svg>
-      </div>
+            {/* Distillate Product */}
+            <line x1="398" y1="106" x2="398" y2="124" stroke="#94A3B8" strokeWidth="1.4" />
+            <rect x="380" y="124" width="36" height="18" rx="7" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.4" />
+            <text x="398" y="136" textAnchor="middle" fill="#94A3B8" fontSize="7.5" fontFamily="JetBrains Mono, monospace">
+              D-101
+            </text>
+            {/* Reflux back */}
+            <polyline points="380,133 360,133 360,82 346,82" fill="none" stroke="#64748B" strokeWidth="1.2" markerEnd="url(#cp-arrow)" />
+            {/* Distillate out */}
+            <line x1="416" y1="133" x2="514" y2="133" stroke="#34D399" strokeWidth="1.9" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
+            <text x="434" y="125" fill="#F8FAFC" fontSize="9" fontFamily="JetBrains Mono, monospace">
+              S-04 OVERHEAD
+            </text>
+            <text x="434" y="147" fill="#34D399" fontSize="8" fontFamily="JetBrains Mono, monospace">
+              99.8 wt% · 64.2°C
+            </text>
 
-      {/* Verified Badges Footer */}
+            {/* Bottoms -> E-103 Reboiler -> Bottoms Out */}
+            <polyline points="320,192 320,232 418,232" fill="none" stroke="#F59E0B" strokeWidth="1.5" className="cp-stream-flow" />
+            <circle cx="432" cy="232" r="12" fill="#0F172A" stroke="#CBD5E1" strokeWidth="1.4" />
+            <line x1="444" y1="232" x2="514" y2="232" stroke="#F59E0B" strokeWidth="1.6" className="cp-stream-flow" markerEnd="url(#cp-arrow)" />
+            <text x="452" y="224" fill="#CBD5E1" fontSize="8.5" fontFamily="JetBrains Mono, monospace">
+              S-05 BOTTOMS
+            </text>
+          </svg>
+        </div>
+      )}
+
+      {/* Interactive Step Dots + Verified Badges Footer */}
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
-          gap: 6,
-          padding: '10px 14px 12px',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          padding: '9px 14px 11px',
           background: '#0F172A',
           borderTop: '1px solid #1E293B',
         }}
       >
-        {['VLE %AAD 0.86%', 'TEMA RCB-4.6/V', 'API 520 Omega', 'API 521 Flare', 'MKS · SI · US'].map(badge => (
-          <span
-            key={badge}
-            style={{
-              fontFamily: 'JetBrains Mono, monospace',
-              fontSize: 10.5,
-              fontWeight: 600,
-              color: '#E2E8F0',
-              background: '#1E293B',
-              border: '1px solid #334155',
-              borderRadius: 5,
-              padding: '3px 8px',
-            }}
-          >
-            {badge}
-          </span>
-        ))}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+          {['VLE %AAD 0.86%', 'TEMA RCB-4.6/V', 'API 520/521', 'PC · Mobile PWA'].map(badge => (
+            <span
+              key={badge}
+              style={{
+                fontFamily: 'JetBrains Mono, monospace',
+                fontSize: 10,
+                fontWeight: 600,
+                color: '#E2E8F0',
+                background: '#1E293B',
+                border: '1px solid #334155',
+                borderRadius: 5,
+                padding: '2px 7px',
+              }}
+            >
+              {badge}
+            </span>
+          ))}
+        </div>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          {demoSteps.map((s, idx) => (
+            <button
+              key={s.tag}
+              type="button"
+              aria-label={s.tag}
+              onClick={() => setDemoStep(idx)}
+              style={{
+                width: idx === demoStep ? 18 : 7,
+                height: 7,
+                borderRadius: 99,
+                border: 'none',
+                padding: 0,
+                cursor: 'pointer',
+                background: idx === demoStep ? '#38BDF8' : '#334155',
+                transition: 'width 0.2s ease, background 0.2s ease',
+              }}
+            />
+          ))}
+        </div>
       </div>
     </div>
   );
@@ -740,6 +1064,15 @@ export default function LandingPage({
       <style>{`
         .cp-landing-root {
           scroll-behavior: smooth;
+        }
+        @keyframes cp-flow-dash {
+          to {
+            stroke-dashoffset: -24;
+          }
+        }
+        .cp-stream-flow {
+          stroke-dasharray: 6 6;
+          animation: cp-flow-dash 1.2s linear infinite;
         }
         .cp-container {
           max-width: 1180px;
@@ -1173,13 +1506,37 @@ export default function LandingPage({
                   lineHeight: 1.68,
                   color: '#CBD5E1',
                   maxWidth: 540,
-                  marginBottom: 28,
+                  marginBottom: 16,
                 }}
               >
                 {lang === 'ko'
                   ? '정상상태 MESH 증류·반응기 플로우시트부터 Bell-Delaware 열교환기 정밀검토, API 520/526 PSV, API 521 플레어 복사열, 전해질 열역학까지. 설치 없이 브라우저에서 즉시 해석하고 공식 TEMA · API 규격 Excel 데이터시트를 생성합니다.'
                   : 'From rigorous MESH distillation and multi-reactor flowsheets to Bell-Delaware heat exchanger rating, API 520/526 PSV sizing, API 521 flare radiation, and electrolyte thermodynamics. Run directly in your browser and export official TEMA & API .xlsx datasheets.'}
               </p>
+
+              {/* Multi-Device Zero-Install Callout */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 8,
+                  padding: '7px 12px',
+                  borderRadius: 8,
+                  background: 'rgba(15, 118, 110, 0.18)',
+                  border: '1px solid rgba(94, 234, 212, 0.3)',
+                  color: '#CCFBF1',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  marginBottom: 24,
+                }}
+              >
+                <span>
+                  {lang === 'ko'
+                    ? '💻 PC · 📱 스마트폰 · 📲 태블릿 완벽 지원 — 설치 없이 브라우저에서 바로 실행'
+                    : '💻 Desktop · 📱 Smartphone · 📲 Tablet (PWA) — Zero Install, Runs Instantly'}
+                </span>
+              </div>
 
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginBottom: !isLoggedInPreview && onTryDemo ? 12 : 28 }}>
                 <button

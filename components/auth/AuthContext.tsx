@@ -47,6 +47,7 @@ interface AuthContextValue {
   registrationMode: RegistrationMode;
   dailyAiLimit: number;
   hasServerGemini: boolean;
+  googleClientId: string;
   localDevBypass: boolean;
   authError: string | null;
   syncStatus: SyncState;
@@ -71,6 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [registrationMode, setRegistrationMode] = useState<RegistrationMode>('invite_only');
   const [dailyAiLimit, setDailyAiLimit] = useState(30);
   const [hasServerGemini, setHasServerGemini] = useState(false);
+  const [googleClientId, setGoogleClientId] = useState('');
   const [localDevBypass, setLocalDevBypass] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncState>('idle');
@@ -90,6 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setRegistrationMode(st.registration_mode || 'invite_only');
       setDailyAiLimit(st.daily_ai_limit ?? 30);
       setHasServerGemini(Boolean(st.has_server_gemini));
+      setGoogleClientId((st.google_client_id || '').trim());
       setLocalDevBypass(Boolean(st.local_dev_bypass));
 
       if (st.authenticated && st.user) {
@@ -279,6 +282,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         registrationMode,
         dailyAiLimit,
         hasServerGemini,
+        googleClientId,
         localDevBypass,
         authError,
         syncStatus,
