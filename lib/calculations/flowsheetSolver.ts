@@ -7,7 +7,7 @@
 // ============================================================
 import { MW } from './constants';
 import { waterSatVaporPressureKgcm2A, waterActivityNaCl, waterActivityNaOH } from './electrolyzer';
-import { if97WaterSteamState } from './iapwsIf97';
+import { if97WaterSteamState, if97SatTempC, if97SatProps } from './iapwsIf97';
 import {
   analyzeFlowsheetTopology,
   wegsteinAccelerate,
@@ -3926,19 +3926,27 @@ export function solveFlowsheet(
           const moleFrac = emptyFlows();
           SIM_COMPS.forEach(k => { moleFrac[k] = (totalIn[k] / COMP_META[k].mw) / Math.max(1e-9, inProps.totalMolarKmolH); });
           const useEosZ = (isRigorous || isExplicitPropertyMethod || hasAnyGeneralInSheet) && propertyMethodUsed !== 'IDEAL';
+          const stageInT = (p.intercooledTempC ?? 0) > 0 && nStages > 1 ? Math.min(T_in + 10, p.intercooledTempC!) : T_in;
+
+          // Compute actual mixture heat capacity ratio (k-1)/k = R / Cp_mol at T_avg (1-step self-consistent)
+          const cpMolIn = Math.max(20.0, inProps.cpKcalKgC * 4.184 * Math.max(2.0, inProps.avgMW));
+          const kExpIn = Math.max(0.06, Math.min(0.40, 8.31446 / cpMolIn));
+          const T_est_out = (stageInT + 273.15) * (1 + (Math.pow(stageRatio, kExpIn) - 1) / eff) - 273.15;
+          const T_avg = 0.5 * (stageInT + Math.min(600, Math.max(stageInT, T_est_out)));
+          const avgProps = calcStreamProps(totalIn, T_avg, 0.5 * (P_in + P_out), 'G', undefined, runtimePropertyMethod);
+          const cpMolAvg = Math.max(20.0, avgProps.cpKcalKgC * 4.184 * Math.max(2.0, avgProps.avgMW));
+          const kExp = Math.max(0.06, Math.min(0.40, 8.31446 / cpMolAvg));
+
           const Z_avg = useEosZ
             ? (propertyMethodUsed === 'SRK'
-                ? calcSoaveRedlichKwongMixture(moleFrac, T_in, 0.5 * (P_in + P_out)).Z_vap
-                : calcPengRobinsonMixture(moleFrac, T_in, 0.5 * (P_in + P_out)).Z_vap)
+                ? calcSoaveRedlichKwongMixture(moleFrac, T_avg, 0.5 * (P_in + P_out)).Z_vap
+                : calcPengRobinsonMixture(moleFrac, T_avg, 0.5 * (P_in + P_out)).Z_vap)
             : 1.0;
 
-          // 염소 가스는 다원자 특성으로 (k-1)/k ≈ 0.242, 수소는 ≈ 0.286
-          const kExp = totalIn.Cl2 > sumMassIn * 0.5 ? 0.242 : 0.282;
           const polyExp = isRigorous ? kExp / eff : kExp;
-          const stageInT = (p.intercooledTempC ?? 0) > 0 && nStages > 1 ? Math.min(T_in + 10, p.intercooledTempC!) : T_in;
-          const stagePeakT = (stageInT + 273.15) * Math.pow(stageRatio, polyExp) - 273.15;
+          const stagePeakT = (stageInT + 273.15) * (1 + (Math.pow(stageRatio, kExp) - 1) / eff) - 273.15;
 
-          T_out = (p.intercooledTempC ?? 0) > 0 ? p.intercooledTempC! : Math.min(135, stagePeakT);
+          T_out = (p.intercooledTempC ?? 0) > 0 ? p.intercooledTempC! : Math.min(480, stagePeakT);
           shaftPowerKW =
             (nStages * Z_avg * inProps.totalMolarKmolH * 8.31446 * (stageInT + 273.15) * (1.0 / kExp) * (Math.pow(stageRatio, kExp) - 1.0)) /
             (3600 * eff);
@@ -4095,25 +4103,28 @@ export function solveFlowsheet(
           const T2s_C = T1_K * Math.pow(P2_barA / P1_barA, kExp) - 273.15;
 
           if (isSteamDominant) {
-            const tSatWaterC = (pBar: number) => {
-              const pMmHg = Math.max(5, pBar * 750.062);
-              return 1730.63 / (8.07131 - Math.log10(pMmHg)) - 233.426;
-            };
-            const Tsat1_C = tSatWaterC(P1_barA);
-            const Tsat2_C = tSatWaterC(P2_barA);
-            const Tsat1_K = Tsat1_C + 273.15;
-            const Tsat2_K = Tsat2_C + 273.15;
-            const hfg1 = Math.max(1200, 2257 * Math.pow(Math.max(0.05, (647.1 - Tsat1_K) / 273.95), 0.38));
-            const hfg2 = Math.max(1200, 2257 * Math.pow(Math.max(0.05, (647.1 - Tsat2_K) / 273.95), 0.38));
-            const s_in = 4.184 * Math.log(Tsat1_K / 273.16) + hfg1 / Tsat1_K + Math.max(0, T1_K - Tsat1_K) * 2.10 / (0.5 * (T1_K + Tsat1_K));
-            const sf2 = 4.184 * Math.log(Tsat2_K / 273.16);
-            const sfg2 = hfg2 / Tsat2_K;
-            const x2s = Math.max(0.50, Math.min(1.0, (s_in - sf2) / Math.max(0.5, sfg2)));
+            const stIn = if97WaterSteamState(T_in, P1_barA);
+            const h_in_kJ = stIn.h_kJkg;
+            const s_in = stIn.s_kJkgK;
+            const Tsat2_C = if97SatTempC(P2_barA);
+            const sat2 = if97SatProps(Tsat2_C);
 
-            const h_in_kJ = 4.184 * Tsat1_C + hfg1 + Math.max(0, T_in - Tsat1_C) * 2.10;
-            const h_2s_kJ = x2s < 0.999
-              ? 4.184 * Tsat2_C + x2s * hfg2
-              : 4.184 * Tsat2_C + hfg2 + Math.max(0, T2s_C - Tsat2_C) * 2.02;
+            let h_2s_kJ: number;
+            if (s_in <= sat2.sg_kJkgK) {
+              const x2s = Math.max(0.50, Math.min(1.0, (s_in - sat2.sf_kJkgK) / Math.max(0.2, sat2.sfg_kJkgK)));
+              h_2s_kJ = sat2.hf_kJkg + x2s * sat2.hfg_kJkg;
+            } else {
+              // Bisect T in superheated region at P2_barA so s(T, P2) = s_in
+              let lo = Tsat2_C + 0.1;
+              let hi = Math.max(T_in + 20, Tsat2_C + 600);
+              for (let it = 0; it < 16; it++) {
+                const mid = 0.5 * (lo + hi);
+                if (if97WaterSteamState(mid, P2_barA).s_kJkgK < s_in) lo = mid;
+                else hi = mid;
+              }
+              h_2s_kJ = if97WaterSteamState(0.5 * (lo + hi), P2_barA).h_kJkg;
+            }
+
             const dh_is_kJ = Math.max(0, h_in_kJ - h_2s_kJ);
             // Polytropic reheat factor (~1.03-1.06 for multi-stage steam turbine)
             const effActual = turbCalcMode === 'polytropic' ? Math.min(0.97, eff * 1.035) : eff;
@@ -4121,16 +4132,23 @@ export function solveFlowsheet(
             W_gen_kW = (sumMassIn / 3600) * dh_act_kJ;
 
             const h_act_kJ = h_in_kJ - dh_act_kJ;
-            const hg2_kJ = 4.184 * Tsat2_C + hfg2;
-            if (h_act_kJ < hg2_kJ) {
-              const x2_act = Math.max(0.55, Math.min(1.0, (h_act_kJ - 4.184 * Tsat2_C) / Math.max(100, hfg2)));
+            if (h_act_kJ < sat2.hg_kJkg) {
+              const x2_act = Math.max(0.55, Math.min(1.0, (h_act_kJ - sat2.hf_kJkg) / Math.max(100, sat2.hfg_kJkg)));
               outQualityPct = x2_act * 100;
               T_out = Tsat2_C;
               const ratioMap: VapRatio = {};
               SIM_COMPS.forEach(k => { ratioMap[k] = x2_act; });
               turbOutRatio = ratioMap;
             } else {
-              T_out = Tsat2_C + (h_act_kJ - hg2_kJ) / 2.02;
+              // Bisect T in superheated region at P2_barA so h(T, P2) = h_act_kJ
+              let lo = Tsat2_C + 0.1;
+              let hi = Math.max(T_in + 20, Tsat2_C + 600);
+              for (let it = 0; it < 16; it++) {
+                const mid = 0.5 * (lo + hi);
+                if (if97WaterSteamState(mid, P2_barA).h_kJkg < h_act_kJ) lo = mid;
+                else hi = mid;
+              }
+              T_out = 0.5 * (lo + hi);
               outQualityPct = 100;
             }
           } else {
