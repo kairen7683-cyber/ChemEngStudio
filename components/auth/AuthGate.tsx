@@ -190,10 +190,11 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         },
       });
       googleBtnRef.current.innerHTML = '';
+      const btnWidth = Math.min(340, Math.max(240, googleBtnRef.current.clientWidth || 300));
       g.accounts.id.renderButton(googleBtnRef.current, {
         theme: 'outline',
         size: 'large',
-        width: 360,
+        width: btnWidth,
         text: tab === 'register' ? 'signup_with' : 'continue_with',
         shape: 'rectangular',
         locale: isEn ? 'en' : 'ko',

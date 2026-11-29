@@ -1045,10 +1045,10 @@ async def api_auth_google(payload: GoogleAuthPayload, request: Request, response
                 """
                 INSERT INTO users (
                     username, email, password_hash, display_name, role, status,
-                    allowed_plants, signup_source, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, 'user', ?, '["simulator_only"]', ?, ?, ?)
+                    allowed_plants, signup_source, created_at
+                ) VALUES (?, ?, ?, ?, 'user', ?, '["simulator_only"]', ?, ?)
                 """,
-                (email, email, random_pw, nick, status_val, src, now, now),
+                (email, email, random_pw, nick, status_val, src, now),
             )
             user_id = int(cur.lastrowid)
             user_role = "user"
