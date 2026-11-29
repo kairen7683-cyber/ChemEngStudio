@@ -44,7 +44,7 @@ DB_PATH = DATA_DIR / "chemeng_studio.db"
 CREDS_PATH = DATA_DIR / ".admin_credentials"
 
 SESSION_COOKIE_NAME = "chemplant_session"
-SESSION_TTL_DAYS = 14
+SESSION_TTL_DAYS = 60
 EPHEMERAL_SESSION_TTL_HOURS = 12
 PBKDF2_ITERS = 260_000
 MAX_WORKSPACE_BYTES = 5 * 1024 * 1024
@@ -706,9 +706,10 @@ def resolve_session_user(
     if not row or row["status"] != "active":
         return None
     if force_touch or _should_touch_last_seen(row["_session_last_seen_at"], now_dt):
+        new_exp = (now_dt + timedelta(days=SESSION_TTL_DAYS)).isoformat()
         conn.execute(
-            "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-            (now_iso, t_hash),
+            "UPDATE sessions SET last_seen_at = ?, expires_at = CASE WHEN expires_at < ? THEN ? ELSE expires_at END WHERE token_hash = ?",
+            (now_iso, new_exp, new_exp, t_hash),
         )
     return row
 
