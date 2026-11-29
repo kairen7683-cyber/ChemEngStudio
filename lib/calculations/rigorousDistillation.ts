@@ -4505,8 +4505,10 @@ function solveRigorousDistillationUncached(
       const vapKg = zeroCompRecord();
       const liqKg = zeroCompRecord();
 
-      if (isOpenOrSemiOpen) {
-        const pFeedBarA = Math.max(0.03, ((f.pressKgcm2g ?? topPressKgcm2g) + 1.03323) * 0.980665);
+      // Use rigorous Rachford-Rice TP flash for feed vapor fraction & enthalpy across all columns (distillation & absorber/stripper)
+      const pFeedBarA = isOpenOrSemiOpen
+        ? Math.max(0.03, ((f.pressKgcm2g ?? topPressKgcm2g) + 1.03323) * 0.980665)
+        : Math.max(0.03, pBarArr[jIdx]);
         if (f.forcedPhase === 'G') {
           qThermal = 0.0;
           for (const c of activeComps) {
@@ -4615,37 +4617,6 @@ function solveRigorousDistillationUncached(
             fVapMol[c] = fMol[c] * vFrac;
           }
         }
-      } else {
-        const tBpFeed = solveStageBubbleTempC(chosenModel, activeComps, xF, pBarArr[jIdx], f.tempC);
-        qThermal =
-          f.tempC > tBpFeed + 18
-            ? 0.0
-            : f.tempC > tBpFeed + 2
-              ? clamp(1.0 - (f.tempC - tBpFeed) / 20.0, 0.0, 1.0)
-              : 1.0 + clamp((tBpFeed - f.tempC) * 0.004, 0, 0.25);
-        const liqFracCond = clamp(qThermal, 0.0, 1.0);
-        for (const c of activeComps) {
-          const mKg = Math.max(0, f.flowsKgH[c] || 0);
-          if (mKg <= 0) continue;
-          let vFrac: number;
-          if (f.vapRatio && f.vapRatio[c] !== undefined) {
-            vFrac = clamp(f.vapRatio[c]!, 0.0, 1.0);
-          } else if (f.forcedPhase === 'G') {
-            vFrac = NON_VOLATILE_SET.has(c) ? 0.0 : 1.0;
-          } else if (f.forcedPhase === 'L') {
-            vFrac = 0.0;
-          } else if (NON_VOLATILE_SET.has(c)) {
-            vFrac = 0.0;
-          } else if (PERMANENT_GAS_SET.has(c)) {
-            vFrac = 1.0;
-          } else {
-            vFrac = 1.0 - liqFracCond;
-          }
-          vapKg[c] = mKg * vFrac;
-          liqKg[c] = mKg - vapKg[c];
-          fVapMol[c] = fMol[c] * vFrac;
-        }
-      }
 
       let enthalpyKJH: number;
       if (typeof f.enthalpyKcalH === 'number' && Number.isFinite(f.enthalpyKcalH)) {
