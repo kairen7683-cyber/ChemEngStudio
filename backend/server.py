@@ -3819,6 +3819,265 @@ async def api_update_my_nickname(request: Request):
         return {"ok": True, "nickname": nick, "user": serialize_user(updated)}
 
 
+# ── Remote MCP Server (Model Context Protocol — Streamable HTTP JSON-RPC 2.0) ──
+import subprocess as _subprocess
+import time as _time
+
+_MCP_RATE_BUCKETS: dict[str, list[float]] = {}
+_MCP_KERNEL_PATH = Path(__file__).resolve().parent / "mcp_kernel_cli.cjs"
+
+_MCP_TOOLS_SPEC = [
+    {
+        "name": "steam_properties",
+        "description": "Compute exact IAPWS-IF97 water and steam thermodynamic properties (phase, Tsat, Psat, enthalpy kJ/kg, entropy kJ/kg-K, density kg/m3, Cp) validated against NIST IAPWS-95.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "tempC": {"type": "number", "description": "Temperature in degrees Celsius (e.g. 400)"},
+                "pressBarA": {"type": "number", "description": "Absolute pressure in barA (e.g. 40)"},
+            },
+            "required": ["tempC", "pressBarA"],
+        },
+    },
+    {
+        "name": "solve_distillation",
+        "description": "Solve a rigorous multistage MESH distillation column using PR, SRK, NRTL, UNIQUAC, UNIFAC, or IDEAL thermodynamics (cross-validated against DWSIM 9.0.5).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "feedFlowsKgH": {
+                    "type": "object",
+                    "description": "Component mass flowrates in kg/h (e.g. {'Benzene': 5000, 'Toluene': 5000}, or {'EtOH': 4000, 'H2O': 6000}, or {'C3H8': 5000, 'nC4H10': 5000})",
+                    "additionalProperties": {"type": "number"},
+                },
+                "feedTempC": {"type": "number", "description": "Feed temperature in °C (default 90)"},
+                "topPressBarA": {"type": "number", "description": "Condenser pressure in barA (default 1.01325)"},
+                "totalStages": {"type": "integer", "description": "Total theoretical stages including condenser and reboiler (4..120, default 20)"},
+                "feedStage": {"type": "integer", "description": "1-indexed feed stage (default N/2)"},
+                "refluxRatio": {"type": "number", "description": "Molar reflux ratio L/D (default 2.0)"},
+                "distillateMoleFrac": {"type": "number", "description": "Distillate-to-feed molar split ratio D/F (0.01..0.99, default 0.5)"},
+                "thermoModel": {
+                    "type": "string",
+                    "enum": ["PR", "SRK", "NRTL", "UNIQUAC", "UNIFAC", "IDEAL"],
+                    "description": "Thermodynamic property package (default PR)",
+                },
+            },
+            "required": ["feedFlowsKgH"],
+        },
+    },
+    {
+        "name": "solve_flowsheet",
+        "description": "Solve a steady-state multi-unit chemical process flowsheet (feed, product, pump, compressor, turbine, hex, separator/decanter, valve, mixer, splitter, reactor, evaporator) with recycle convergence.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "propertyMethod": {
+                    "type": "string",
+                    "enum": ["PR", "SRK", "NRTL", "UNIQUAC", "UNIFAC", "STEAM_IF97", "IDEAL"],
+                    "description": "Thermodynamic property package (default PR)",
+                },
+                "nodes": {
+                    "type": "array",
+                    "description": "Array of unit nodes: [{id, tag, unitType, params}]",
+                    "items": {"type": "object"},
+                },
+                "edges": {
+                    "type": "array",
+                    "description": "Array of stream edges: [{id, source, target, sourcePort?, targetPort?, streamNo?}]",
+                    "items": {"type": "object"},
+                },
+            },
+            "required": ["nodes", "edges"],
+        },
+    },
+    {
+        "name": "size_psv_api520",
+        "description": "Size a Pressure Safety Valve per API 520 Part I/II and select the standard API 526 letter orifice (D through T).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "phase": {"type": "string", "enum": ["vapor", "liquid", "steam", "twophase"], "description": "Relieving fluid phase"},
+                "W_kgh": {"type": "number", "description": "Required relieving mass flowrate in kg/h"},
+                "P_set_barG": {"type": "number", "description": "Set pressure in barG"},
+                "P_back_barG": {"type": "number", "description": "Backpressure in barG (default 0)"},
+                "overpress_pct": {"type": "number", "description": "Allowed overpressure % (default 10)"},
+                "T_rel_C": {"type": "number", "description": "Relieving temperature in °C"},
+                "mw": {"type": "number", "description": "Molecular weight (for vapor/gas, default 28.97)"},
+                "k_cpcv": {"type": "number", "description": "Cp/Cv ratio (default 1.4)"},
+                "Z_comp": {"type": "number", "description": "Compressibility factor Z (default 0.98)"},
+                "rhoL_kgm3": {"type": "number", "description": "Liquid density kg/m3 (for liquid phase, default 800)"},
+                "valve_type": {"type": "string", "enum": ["conventional", "balanced_bellows", "pilot_operated"]},
+            },
+            "required": ["phase", "W_kgh", "P_set_barG", "T_rel_C"],
+        },
+    },
+]
+
+
+def _check_mcp_rate_limit(ip: str) -> bool:
+    now = _time.time()
+    bucket = [t for t in _MCP_RATE_BUCKETS.get(ip, []) if now - t < 60.0]
+    if len(bucket) >= 60:
+        _MCP_RATE_BUCKETS[ip] = bucket
+        return False
+    bucket.append(now)
+    _MCP_RATE_BUCKETS[ip] = bucket
+    return True
+
+
+def _run_mcp_kernel(tool: str, args: dict) -> dict:
+    if not _MCP_KERNEL_PATH.is_file():
+        return {"ok": False, "error": "MCP calculation kernel bundle not found on server."}
+    proc = _subprocess.run(
+        ["node", str(_MCP_KERNEL_PATH)],
+        input=json.dumps({"tool": tool, "args": args}),
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    out = (proc.stdout or "").strip()
+    if not out:
+        return {"ok": False, "error": (proc.stderr or "Empty kernel output")[:300]}
+    try:
+        return json.loads(out)
+    except Exception:
+        return {"ok": False, "error": f"Invalid kernel JSON: {out[:200]}"}
+
+
+@app.get("/mcp")
+def api_mcp_info():
+    return JSONResponse(
+        {
+            "name": "chemplant-studio-mcp",
+            "version": "1.0.0",
+            "protocol": "Model Context Protocol (Streamable HTTP JSON-RPC 2.0)",
+            "endpoint": "https://chemplantstudio.com/mcp",
+            "docs": "https://chemplantstudio.com/llms.txt",
+            "github": "https://github.com/kairen7683-cyber/chemplant-studio-mcp",
+            "tools": [t["name"] for t in _MCP_TOOLS_SPEC],
+        },
+        headers={"Access-Control-Allow-Origin": "*"},
+    )
+
+
+@app.options("/mcp")
+def api_mcp_options():
+    return Response(
+        status_code=204,
+        headers={
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type, Accept, Mcp-Session-Id",
+        },
+    )
+
+
+@app.post("/mcp")
+async def api_mcp_rpc(request: Request):
+    cors_headers = {"Access-Control-Allow-Origin": "*"}
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}},
+            status_code=400,
+            headers=cors_headers,
+        )
+
+    req_id = body.get("id")
+    method = str(body.get("method") or "")
+    params = body.get("params") or {}
+
+    if method == "notifications/initialized" or (req_id is None and method.startswith("notifications/")):
+        return Response(status_code=202, headers=cors_headers)
+
+    if method == "initialize":
+        return JSONResponse(
+            {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2025-03-26",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {
+                        "name": "chemplant-studio-mcp",
+                        "version": "1.0.0",
+                    },
+                },
+            },
+            headers=cors_headers,
+        )
+
+    if method == "ping":
+        return JSONResponse({"jsonrpc": "2.0", "id": req_id, "result": {}}, headers=cors_headers)
+
+    if method == "tools/list":
+        return JSONResponse(
+            {"jsonrpc": "2.0", "id": req_id, "result": {"tools": _MCP_TOOLS_SPEC}},
+            headers=cors_headers,
+        )
+
+    if method == "tools/call":
+        ip = client_ip(request)
+        if not _check_mcp_rate_limit(ip):
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32000, "message": "Rate limit exceeded (60 calls/min)."},
+                },
+                status_code=429,
+                headers=cors_headers,
+            )
+        tool_name = str(params.get("name") or "")
+        tool_args = params.get("arguments") or {}
+        try:
+            res = _run_mcp_kernel(tool_name, tool_args)
+            if res.get("ok"):
+                return JSONResponse(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "content": [
+                                {"type": "text", "text": json.dumps(res["data"], ensure_ascii=False, indent=2)}
+                            ],
+                            "isError": False,
+                        },
+                    },
+                    headers=cors_headers,
+                )
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Error: {res.get('error', 'Solver error')}"}],
+                        "isError": True,
+                    },
+                },
+                headers=cors_headers,
+            )
+        except Exception as exc:
+            return JSONResponse(
+                {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": f"Execution error: {exc}"}],
+                        "isError": True,
+                    },
+                },
+                headers=cors_headers,
+            )
+
+    return JSONResponse(
+        {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Method not found: {method}"}},
+        status_code=400,
+        headers=cors_headers,
+    )
+
+
 @app.get("/{full_path:path}")
 def serve_static_frontend(full_path: str):
     if full_path.startswith("api/"):

@@ -1,0 +1,55 @@
+# ChemPlant Studio
+
+> Browser-based chemical process simulator and official equipment design platform — zero install, runs on Desktop, Tablet, and Smartphone (PWA).
+
+- Website: https://chemplantstudio.com
+- Live Simulator (Free Demo): https://chemplantstudio.com/flowsheet-simulator
+- Remote MCP Server (Streamable HTTP): https://chemplantstudio.com/mcp
+- Public MCP & Benchmarks Repo: https://github.com/kairen7683-cyber/chemplant-studio-mcp
+
+## Core Capabilities
+
+1. **Steady-State Process Flowsheet Simulator**
+   - Drag-and-drop PFD canvas with automatic tear-stream recycle convergence (Wegstein / Broyden).
+   - Unit operations: Feed, Product, Heat Exchanger (1-stream & 2-stream countercurrent), Cooler/Liquefier, Pump, Compressor (single & multistage intercooled), Turbine/Expander, Flash Separator, 3-Phase LLE Decanter, Rigorous MESH Distillation Column, Absorber/Stripper, Liquid-Liquid Extractor, Chemical Reactor (Conversion, Equilibrium/RGibbs, CSTR, PFR), Evaporator, Joule-Thomson Valve, Mixer, Splitter.
+   - Real-time Horizontal H&MB Stream Table with MKS, SI, and US Customary unit switching.
+
+2. **7 Thermodynamic Property Packages**
+   - `PR` (Peng-Robinson EOS)
+   - `SRK` (Soave-Redlich-Kwong EOS)
+   - `NRTL` (Non-Random Two-Liquid activity coefficient model + VLLE)
+   - `UNIQUAC` (Universal Quasi-Chemical activity coefficient model)
+   - `UNIFAC` (Hansen 1991 group-contribution predictive model for unparametrized pairs)
+   - `STEAM_IF97` (IAPWS-IF97 water & steam tables with real-gas departure)
+   - `IDEAL` (Raoult's Law)
+
+3. **Official Equipment Design & Excel (.xlsx) Datasheets**
+   - Shell & Tube Heat Exchanger (Bell-Delaware method, TEMA RCB-4.6/V, impingement & vibration checks)
+   - Pressure Safety Valve Sizing (API 520 Part I/II, API 526 D–T orifice selection, Leung Omega 2-phase flashing)
+   - Flare Radiation & Stack Sizing (API 521)
+   - Distillation Column Internals (Sieve/Valve Tray Jet Flood% & Structured Packing Mellapak)
+   - Process Economics & CAPEX/OPEX Estimation (104+ chemical process handbook)
+
+## Independent Quantitative Cross-Validation (NIST IAPWS-95 & DWSIM 9.0.5)
+
+| Benchmark Case | Key Metric | ChemPlant Studio | Reference (NIST / DWSIM 9.0.5) | Deviation |
+|---|---|---:|---:|---:|
+| Benzene–Toluene 20-Stage Column (PR, 1 atm, 92°C 2-phase feed) | Distillate Purity / Top T / Reboiler Duty | 99.30 wt% · 79.91°C · 1,346.7 kW | 99.29 wt% · 79.78°C · 1,306.8 kW (DWSIM 9.0.5) | +0.01%p · +0.13°C · +3.05% |
+| Propane–n-Butane 15-Stage High-P Column (PR, 10 barA) | Top·Bot T / C3 Purity | 27.22 / 67.99°C · 98.79 wt% | 27.31 / 68.12°C · 98.48 wt% (DWSIM 9.0.5) | -0.09°C · +0.31%p |
+| High-P Superheated Steam (40 bar 400°C / 80 bar 500°C) | Enthalpy h | 3,204.6 / 3,377.9 kJ/kg | 3,214.5 / 3,399.5 kJ/kg (NIST IAPWS-95) | -0.31% · -0.63% |
+| CH4 Real-Gas Compressor (4→20 kG, η=80%, PR) | Shaft Power / Outlet T | 323.76 kW · 159.6°C | 323.28 kW · 160.5°C (NIST CoolProp) | +0.15% · -0.9°C |
+| N2 Compressor (0→9 kG, η=78%, PR) | Shaft Power / Outlet T | 512.31 kW · 379.0°C | 512.81 kW · 379.2°C (NIST CoolProp) | -0.10% · -0.2°C |
+| Water + Toluene Immiscible Hetero-Azeotrope Boiling (86°C, NRTL) | Vaporization Duty / Vapor Frac | 1,949.7 kW · VF 0.6428 | 1,939.0 kW · VF 0.6426 (NIST / Perry's) | +0.55% · +0.03% |
+| 3-Phase LLE Decanter (H2O + Toluene 25°C, NRTL) | Organic / Aqueous Purity | 99.97 wt% / 99.95 wt% | 99.95 wt% / 99.95 wt% (DECHEMA / NIST) | +0.02%p |
+
+## Model Context Protocol (MCP) Server for AI Agents
+
+AI agents (Claude, ChatGPT, Cursor, Antigravity, Windsurf) can connect directly to ChemPlant Studio via Streamable HTTP MCP:
+
+- Endpoint: `https://chemplantstudio.com/mcp`
+- Protocol: JSON-RPC 2.0 (MCP `2025-03-26`)
+- Available Tools:
+  - `steam_properties`: IAPWS-IF97 water & steam properties (`h`, `s`, `rho`, `cp`, `tSat`, `phase`)
+  - `solve_distillation`: Rigorous MESH multistage distillation column solver
+  - `solve_flowsheet`: Multi-unit steady-state process flowsheet solver
+  - `size_psv_api520`: API 520 / API 526 pressure safety valve sizing

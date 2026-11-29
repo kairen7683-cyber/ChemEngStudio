@@ -1,4 +1,29 @@
 User-agent: *
 Allow: /
+Disallow: /api/admin/
+
+# Explicitly welcome AI search & agent crawlers
+User-agent: GPTBot
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: anthropic-ai
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Google-Extended
+Allow: /
 
 Sitemap: https://chemplantstudio.com/sitemap.xml
+# AI Agent & LLM Documentation: https://chemplantstudio.com/llms.txt
+# Remote MCP Server: https://chemplantstudio.com/mcp

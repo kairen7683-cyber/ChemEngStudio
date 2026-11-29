@@ -75,10 +75,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               '@type': 'SoftwareApplication',
               name: 'ChemPlant Studio',
               applicationCategory: 'EngineeringApplication',
-              operatingSystem: 'Web Browser',
+              operatingSystem: 'Web Browser, Desktop, iOS, Android (PWA)',
               url: 'https://chemplantstudio.com',
+              sameAs: ['https://github.com/kairen7683-cyber/chemplant-studio-mcp'],
               description:
-                'Web-native chemical process flowsheet simulator (MESH distillation, 5 reactor models, Gas/Steam Turbines, PR/SRK/NRTL/eNRTL), TEMA & API 662 heat exchanger rating, and API 520/521 PSV & flare sizing.',
+                'Web-native chemical process flowsheet simulator (MESH distillation, reactors, 3-phase LLE decanter, gas/steam turbines, PR/SRK/NRTL/UNIQUAC/UNIFAC/STEAM_IF97), TEMA Bell-Delaware heat exchanger rating, API 520/526 PSV & API 521 flare sizing, and Remote MCP Server for AI agents.',
+              featureList: [
+                'Steady-State PFD Flowsheet Simulator with Tear-Stream Recycle Convergence',
+                'Rigorous MESH Multistage Distillation (NIST & DWSIM 9.0.5 Cross-Validated)',
+                '7 Thermodynamic Models: PR, SRK, NRTL, UNIQUAC, UNIFAC, STEAM_IF97, IDEAL',
+                'TEMA Bell-Delaware Heat Exchanger Rating & Official Excel Datasheets',
+                'API 520/526 Pressure Safety Valve & API 521 Flare Radiation Sizing',
+                'Remote Model Context Protocol (MCP) Server at https://chemplantstudio.com/mcp',
+              ],
               offers: {
                 '@type': 'Offer',
                 price: '0',
