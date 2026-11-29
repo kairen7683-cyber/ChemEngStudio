@@ -380,6 +380,22 @@ def init_db() -> str:
             fixed_url TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS visit_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            day_kst TEXT NOT NULL,
+            visitor_hash TEXT NOT NULL,
+            path TEXT NOT NULL,
+            referrer_host TEXT NOT NULL DEFAULT 'direct',
+            country TEXT NOT NULL DEFAULT '',
+            is_guest INTEGER NOT NULL DEFAULT 1,
+            is_admin INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_visit_events_dedup
+            ON visit_events(day_kst, visitor_hash, path);
+        CREATE INDEX IF NOT EXISTS idx_visit_events_day
+            ON visit_events(day_kst);
         """
     )
 
@@ -3087,6 +3103,156 @@ def _require_hub_access(
     if not user:
         raise HTTPException(status_code=401, detail="Members only — please sign in to access Process Hub.")
     return user
+
+
+# ── Privacy-Friendly Self-Hosted Visitor & Funnel Analytics ─────────────
+_BOT_UA_RE = re.compile(r"(bot|crawler|spider|slurp|headless|lighthouse|wget|curl|python-requests|uptime)", re.I)
+
+
+def _extract_referrer_host(raw_ref: str) -> str:
+    ref = (raw_ref or "").strip()
+    if not ref:
+        return "direct"
+    m = re.match(r"^https?://([^/:?#]+)", ref, re.I)
+    if not m:
+        return "direct"
+    host = m.group(1).lower()
+    if host.startswith("www."):
+        host = host[4:]
+    if host in ("chemplantstudio.com", "localhost", "127.0.0.1"):
+        return "internal"
+    return host[:64]
+
+
+@app.post("/api/analytics/ping")
+async def api_analytics_ping(request: Request):
+    ua = (request.headers.get("user-agent") or "").strip()
+    if not ua or _BOT_UA_RE.search(ua):
+        return {"ok": True, "ignored": "bot"}
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    raw_path = str((body or {}).get("path") or "/").strip().split("?", 1)[0][:120]
+    if not raw_path.startswith("/"):
+        raw_path = "/" + raw_path
+    ref_host = _extract_referrer_host(str((body or {}).get("referrer") or ""))
+    client_ip = (
+        request.headers.get("cf-connecting-ip")
+        or (request.headers.get("x-forwarded-for") or "").split(",", 1)[0].strip()
+        or (request.client.host if request.client else "")
+    )
+    country = (request.headers.get("cf-ipcountry") or "").strip().upper()[:4]
+    day_kst = today_kst_str()
+    visitor_hash = hashlib.sha256(f"{day_kst}|{client_ip}|{ua[:80]}".encode("utf-8")).hexdigest()[:24]
+    with get_db() as conn:
+        user = resolve_session_user(request, conn)
+        is_admin = 1 if (user and user["role"] == "admin") else 0
+        is_guest = 0 if user else 1
+        if ref_host == "internal":
+            prev = conn.execute(
+                "SELECT referrer_host FROM visit_events WHERE day_kst = ? AND visitor_hash = ? AND referrer_host NOT IN ('internal', 'direct') ORDER BY id ASC LIMIT 1",
+                (day_kst, visitor_hash),
+            ).fetchone()
+            ref_host = prev["referrer_host"] if prev else "direct"
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO visit_events (
+                day_kst, visitor_hash, path, referrer_host, country, is_guest, is_admin, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (day_kst, visitor_hash, raw_path, ref_host, country, is_guest, is_admin, iso_now()),
+        )
+    return {"ok": True}
+
+
+@app.get("/api/admin/analytics")
+def api_admin_analytics(_admin: Optional[sqlite3.Row] = Depends(require_admin_or_master)):
+    today_dt = utcnow() + timedelta(hours=9)
+    today_str = today_dt.strftime("%Y-%m-%d")
+    day7_str = (today_dt - timedelta(days=6)).strftime("%Y-%m-%d")
+    day30_str = (today_dt - timedelta(days=29)).strftime("%Y-%m-%d")
+    with get_db() as conn:
+        def _period_stats(since_day: str) -> dict[str, Any]:
+            uniq = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst >= ?",
+                (since_day,),
+            ).fetchone()[0]
+            sim_uniq = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst >= ? AND path LIKE '/flowsheet-simulator%'",
+                (since_day,),
+            ).fetchone()[0]
+            guest_uniq = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst >= ? AND is_guest = 1",
+                (since_day,),
+            ).fetchone()[0]
+            member_uniq = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst >= ? AND is_guest = 0",
+                (since_day,),
+            ).fetchone()[0]
+            conv_pct = round((sim_uniq / uniq) * 100, 1) if uniq > 0 else 0.0
+            return {
+                "uniqueVisitors": int(uniq),
+                "simulatorVisitors": int(sim_uniq),
+                "guestVisitors": int(guest_uniq),
+                "memberVisitors": int(member_uniq),
+                "simConversionPct": conv_pct,
+            }
+
+        daily: list[dict[str, Any]] = []
+        for i in range(6, -1, -1):
+            d_str = (today_dt - timedelta(days=i)).strftime("%Y-%m-%d")
+            u_cnt = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst = ?",
+                (d_str,),
+            ).fetchone()[0]
+            s_cnt = conn.execute(
+                "SELECT COUNT(DISTINCT visitor_hash) FROM visit_events WHERE is_admin = 0 AND day_kst = ? AND path LIKE '/flowsheet-simulator%'",
+                (d_str,),
+            ).fetchone()[0]
+            reg_cnt = conn.execute(
+                "SELECT COUNT(*) FROM users WHERE substr(datetime(created_at, '+9 hours'), 1, 10) = ?",
+                (d_str,),
+            ).fetchone()[0]
+            daily.append({"day": d_str, "visitors": int(u_cnt), "simulator": int(s_cnt), "signups": int(reg_cnt)})
+
+        refs = [
+            {"host": r["referrer_host"], "visitors": int(r["cnt"])}
+            for r in conn.execute(
+                """
+                SELECT referrer_host, COUNT(DISTINCT visitor_hash) AS cnt
+                FROM visit_events
+                WHERE is_admin = 0 AND day_kst >= ?
+                GROUP BY referrer_host
+                ORDER BY cnt DESC
+                LIMIT 8
+                """,
+                (day7_str,),
+            ).fetchall()
+        ]
+        countries = [
+            {"country": r["country"] or "??", "visitors": int(r["cnt"])}
+            for r in conn.execute(
+                """
+                SELECT country, COUNT(DISTINCT visitor_hash) AS cnt
+                FROM visit_events
+                WHERE is_admin = 0 AND day_kst >= ? AND country != ''
+                GROUP BY country
+                ORDER BY cnt DESC
+                LIMIT 8
+                """,
+                (day7_str,),
+            ).fetchall()
+        ]
+        return {
+            "ok": True,
+            "today": _period_stats(today_str),
+            "last7d": _period_stats(day7_str),
+            "last30d": _period_stats(day30_str),
+            "daily": daily,
+            "topReferrers": refs,
+            "topCountries": countries,
+        }
 
 
 def _extract_hub_preview_graph(raw_json: str) -> Optional[dict[str, Any]]:

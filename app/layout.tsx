@@ -5,6 +5,7 @@ import { AuthProvider } from '@/components/auth/AuthContext';
 import AuthGate from '@/components/auth/AuthGate';
 import AdminConsoleModal from '@/components/auth/AdminConsoleModal';
 import { PwaRegistrar } from '@/components/pwa/PwaRegistrar';
+import VisitTracker from '@/components/analytics/VisitTracker';
 import './globals.css';
 
 export const viewport: Viewport = {
@@ -101,6 +102,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <PwaRegistrar />
         <AuthProvider>
+          <VisitTracker />
           <AuthGate>
             <div className="app-layout">
               <Header />

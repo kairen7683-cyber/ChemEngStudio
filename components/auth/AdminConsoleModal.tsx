@@ -433,6 +433,26 @@ export default function AdminConsoleModal() {
   // 관리자 콘솔 상태
   const [adminLoading, setAdminLoading] = useState(false);
   const [adminMsg, setAdminMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [analytics, setAnalytics] = useState<{
+    today: { uniqueVisitors: number; simulatorVisitors: number; guestVisitors: number; memberVisitors: number; simConversionPct: number };
+    last7d: { uniqueVisitors: number; simulatorVisitors: number; guestVisitors: number; memberVisitors: number; simConversionPct: number };
+    last30d: { uniqueVisitors: number; simulatorVisitors: number; guestVisitors: number; memberVisitors: number; simConversionPct: number };
+    daily: Array<{ day: string; visitors: number; simulator: number; signups: number }>;
+    topReferrers: Array<{ host: string; visitors: number }>;
+    topCountries: Array<{ country: string; visitors: number }>;
+  } | null>(null);
+
+  const loadAnalytics = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/analytics', { credentials: 'include' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.ok) setAnalytics(data);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
   const [regMode, setRegMode] = useState<RegistrationMode>('invite_only');
   const [aiLimit, setAiLimit] = useState(30);
   const [hasGeminiKey, setHasGeminiKey] = useState(false);
@@ -504,6 +524,7 @@ export default function AdminConsoleModal() {
   useEffect(() => {
     if (accountModalOpen && accountModalTab === 'admin' && user?.role === 'admin') {
       void loadAdminOverview();
+      void loadAnalytics();
     }
   }, [accountModalOpen, accountModalTab, user, loadAdminOverview]);
 
@@ -1330,6 +1351,95 @@ export default function AdminConsoleModal() {
                   {adminMsg.text}
                 </div>
               )}
+
+              {/* 0. 실시간 방문자 · 유입 · 게스트 체험 통계 (관리자·봇 자동 제외) */}
+              <div style={{ padding: 13, borderRadius: 10, border: '1px solid #BFDBFE', background: '#F8FAFC' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+                  <div style={{ fontSize: 12.5, fontWeight: 900, color: '#0F172A' }}>
+                    📊 실시간 방문자 · 시뮬레이터 체험 · 유입 경로 통계 (관리자·봇 제외)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void loadAnalytics()}
+                    style={{ padding: '3px 9px', borderRadius: 6, border: '1px solid #CBD5E1', background: '#FFFFFF', color: '#334155', fontSize: 11, fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    ↻ 새로고침
+                  </button>
+                </div>
+                {analytics ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 8 }}>
+                      {[
+                        { label: '오늘 방문자 (KST)', s: analytics.today, accent: '#1D4ED8' },
+                        { label: '최근 7일 방문자', s: analytics.last7d, accent: '#0F766E' },
+                        { label: '최근 30일 방문자', s: analytics.last30d, accent: '#7C3AED' },
+                      ].map(card => (
+                        <div key={card.label} style={{ padding: '9px 11px', borderRadius: 8, background: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+                          <div style={{ fontSize: 10.5, fontWeight: 700, color: '#64748B' }}>{card.label}</div>
+                          <div style={{ fontSize: 20, fontWeight: 900, color: card.accent, fontFamily: 'JetBrains Mono, monospace', marginTop: 2 }}>
+                            {card.s.uniqueVisitors}명
+                          </div>
+                          <div style={{ fontSize: 10.5, color: '#475569', marginTop: 2 }}>
+                            시뮬레이터 진입 <b>{card.s.simulatorVisitors}명</b> ({card.s.simConversionPct}%)
+                          </div>
+                          <div style={{ fontSize: 10, color: '#64748B', marginTop: 1 }}>
+                            게스트 {card.s.guestVisitors} · 회원 {card.s.memberVisitors}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                      {/* 최근 7일 일별 추이 */}
+                      <div style={{ padding: '8px 10px', borderRadius: 8, background: '#FFFFFF', border: '1px solid #E2E8F0' }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: '#334155', marginBottom: 5 }}>최근 7일 일별 추이</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 3, fontSize: 11, fontFamily: 'JetBrains Mono, monospace' }}>
+                          {analytics.daily.map(d => (
+                            <div key={d.day} style={{ display: 'flex', justifyContent: 'space-between', color: '#334155' }}>
+                              <span style={{ color: '#64748B' }}>{d.day.slice(5)}</span>
+                              <span>방문 <b>{d.visitors}</b> · 체험 <b style={{ color: '#1D4ED8' }}>{d.simulator}</b> · 가입 <b style={{ color: '#059669' }}>{d.signups}</b></span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* 유입 경로 & 국가 */}
+                      <div style={{ padding: '8px 10px', borderRadius: 8, background: '#FFFFFF', border: '1px solid #E2E8F0', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: '#334155', marginBottom: 4 }}>유입 경로 Top (7일)</div>
+                          {analytics.topReferrers.length === 0 ? (
+                            <div style={{ fontSize: 11, color: '#94A3B8' }}>아직 집계된 외부 방문이 없습니다.</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                              {analytics.topReferrers.map(r => (
+                                <span key={r.host} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#EFF6FF', color: '#1E40AF', border: '1px solid #BFDBFE' }}>
+                                  {r.host} ({r.visitors})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <div>
+                          <div style={{ fontSize: 11, fontWeight: 800, color: '#334155', marginBottom: 4 }}>접속 국가 Top (7일)</div>
+                          {analytics.topCountries.length === 0 ? (
+                            <div style={{ fontSize: 11, color: '#94A3B8' }}>국가 정보 집계 대기 중</div>
+                          ) : (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                              {analytics.topCountries.map(c => (
+                                <span key={c.country} style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#F0FDF4', color: '#166534', border: '1px solid #BBF7D0', fontFamily: 'JetBrains Mono, monospace' }}>
+                                  {c.country} ({c.visitors})
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 11.5, color: '#64748B' }}>통계 불러오는 중...</div>
+                )}
+              </div>
 
               {/* 1. 가입 모드 원클릭 전환 & AI 설정 */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 }}>
