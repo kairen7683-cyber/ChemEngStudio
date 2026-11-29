@@ -3980,7 +3980,9 @@ export function solveFlowsheet(
         } else {
           const dP_Pa = Math.max(0, P_out - P_in) * 98066.5;
           shaftPowerKW = ((inProps.volFlowM3H / 3600) * dP_Pa) / (1000 * eff);
-          T_out = T_in + 0.2;
+          const cpLiqKJ = Math.max(0.5, inProps.cpKcalKgC * 4.184);
+          const dT_pump = sumMassIn > 1e-6 ? ((1.0 - eff) * shaftPowerKW * 3600) / (sumMassIn * cpLiqKJ) : 0;
+          T_out = T_in + Math.min(8.0, Math.max(0.0, dT_pump));
           extraMetrics = {
             '인식 유체': detectedFluid,
             '부피 유량': `${inProps.volFlowM3H.toFixed(1)} m³/h`,
@@ -3990,11 +3992,11 @@ export function solveFlowsheet(
           note = `유량 ${inProps.volFlowM3H.toFixed(1)} m³/h, 토출 ${P_out.toFixed(2)} kG, 동력 ${shaftPowerKW.toFixed(1)} kW`;
         }
 
-        // 에너지 수지: 인터쿨러 없음 → 축동력 전량이 유체 엔탈피 상승 (PH 플래시로 토출 온도 확정, Q = 0)
-        //              인터쿨러/애프터쿨러 → 토출 온도 지정, 냉각 열부하 Q = ΔH − W (엔탈피 수지)
+        // 에너지 수지: 가스 압축기(인터쿨러 없음) → 축동력 전량이 유체 엔탈피 상승 (PH 플래시로 토출 온도 확정)
+        //              액체 펌프 → 비압축성 유체 ΔT = (1-η)·W/(m·Cp) 직접 적용 (EOS 압력기준 오차 방지)
         const isIntercooled = (isComp || inProps.phase === 'G') && (p.intercooledTempC ?? 0) > 0;
         let compOutRatio: VapRatio | undefined = undefined;
-        if (!isIntercooled && sumMassIn > 0) {
+        if ((isComp || inProps.phase === 'G') && !isIntercooled && sumMassIn > 0) {
           const ph = phFlashStream(totalIn, P_out, allIn.enth + shaftPowerKW * KCALH_PER_KW_SOLVER, T_out, false, runtimePropertyMethod);
           noteFlash(ph, '압축/승압 출구 PH 플래시 미수렴');
           T_out = ph.T_C;
@@ -5403,43 +5405,87 @@ export function solveFlowsheet(
           note = `감압 밸브 대기중 (P_out = ${P_out.toFixed(2)} kgf/cm²G)`;
         } else {
           const H_in = allIn.enth;
-          const tolH = Math.max(0.02, Math.abs(H_in) * 1e-5);
-          const hasSaltAq = (totalIn.NaCl + totalIn.NaOH + totalIn.H2SO4) > 1e-3 && totalIn.H2O > 1e-3;
-          const boilCap = hasSaltAq ? aqueousBoilingPointC(totalIn, P_out) - 1e-3 : null;
-          const ph = phFlash(
-            totalIn,
-            P_out,
-            H_in,
-            T_try => {
-              const vle = solveRigorousFlashVLE(
-                totalIn,
-                T_try,
-                P_out,
-                1.0,
-                undefined,
-                undefined,
-                runtimePropertyMethod
-              );
-              return { vap: vle.vap, liq: vle.liq };
-            },
-            {
-              T_guess: T_in,
-              T_min: -165,
-              T_max: 450,
-              boilingCapC: boilCap,
-              tolKcalH: tolH,
+          const isPureSteamValve = (totalIn.H2O || 0) >= sumMassIn * 0.95 && runtimePropertyMethod === 'STEAM_IF97';
+          let T_out: number;
+          let phVap = emptyFlows();
+          let phLiq = emptyFlows();
+
+          if (isPureSteamValve) {
+            const P1_bar = Math.max(0.02, (P_in + 1.03323) * 0.980665);
+            const P2_bar = Math.max(0.02, (P_out + 1.03323) * 0.980665);
+            const h1_kJ = if97WaterSteamState(T_in, P1_bar).h_kJkg;
+            const Tsat2 = if97SatTempC(P2_bar);
+            const sat2 = if97SatProps(Tsat2);
+            if (h1_kJ <= sat2.hf_kJkg) {
+              // Subcooled liquid at P2
+              let lo = 0.1, hi = Tsat2;
+              for (let it = 0; it < 16; it++) {
+                const mid = 0.5 * (lo + hi);
+                if (if97WaterSteamState(mid, P2_bar).h_kJkg < h1_kJ) lo = mid;
+                else hi = mid;
+              }
+              T_out = 0.5 * (lo + hi);
+              SIM_COMPS.forEach(k => { phLiq[k] = totalIn[k]; });
+            } else if (h1_kJ < sat2.hg_kJkg) {
+              // Two-phase flash at Tsat2
+              const x2 = Math.max(0, Math.min(1, (h1_kJ - sat2.hf_kJkg) / Math.max(100, sat2.hfg_kJkg)));
+              T_out = Tsat2;
+              SIM_COMPS.forEach(k => {
+                phVap[k] = totalIn[k] * x2;
+                phLiq[k] = totalIn[k] * (1 - x2);
+              });
+            } else {
+              // Superheated steam at P2: bisect h(T, P2) = h1_kJ
+              let lo = Tsat2 + 0.05, hi = Math.max(T_in + 50, Tsat2 + 600);
+              for (let it = 0; it < 18; it++) {
+                const mid = 0.5 * (lo + hi);
+                if (if97WaterSteamState(mid, P2_bar).h_kJkg < h1_kJ) lo = mid;
+                else hi = mid;
+              }
+              T_out = 0.5 * (lo + hi);
+              SIM_COMPS.forEach(k => { phVap[k] = totalIn[k]; });
             }
-          );
-          if (!ph.converged) {
-            unitIssues.push({ sev: 'warning', msg: '감압 밸브 등엔탈피 PH 플래시 허용오차 초과' });
+          } else {
+            const tolH = Math.max(0.02, Math.abs(H_in) * 1e-5);
+            const hasSaltAq = (totalIn.NaCl + totalIn.NaOH + totalIn.H2SO4) > 1e-3 && totalIn.H2O > 1e-3;
+            const boilCap = hasSaltAq ? aqueousBoilingPointC(totalIn, P_out) - 1e-3 : null;
+            const ph = phFlash(
+              totalIn,
+              P_out,
+              H_in,
+              T_try => {
+                const vle = solveRigorousFlashVLE(
+                  totalIn,
+                  T_try,
+                  P_out,
+                  1.0,
+                  undefined,
+                  undefined,
+                  runtimePropertyMethod
+                );
+                return { vap: vle.vap, liq: vle.liq };
+              },
+              {
+                T_guess: T_in,
+                T_min: -165,
+                T_max: 450,
+                boilingCapC: boilCap,
+                tolKcalH: tolH,
+              }
+            );
+            if (!ph.converged) {
+              unitIssues.push({ sev: 'warning', msg: '감압 밸브 등엔탈피 PH 플래시 허용오차 초과' });
+            }
+            T_out = ph.T_C;
+            phVap = ph.vap;
+            phLiq = ph.liq;
           }
 
-          const T_out = ph.T_C;
-          const vRatio = ratioFromSplit(ph.vap, ph.liq);
-          const vapMass = sumFlows(ph.vap);
-          const liqMass = sumFlows(ph.liq);
+          const vRatio = ratioFromSplit(phVap, phLiq);
+          const vapMass = sumFlows(phVap);
+          const liqMass = sumFlows(phLiq);
           const totMol = SIM_COMPS.reduce((s, k) => s + totalIn[k] / COMP_META[k].mw, 0);
-          const vapMol = SIM_COMPS.reduce((s, k) => s + ph.vap[k] / COMP_META[k].mw, 0);
+          const vapMol = SIM_COMPS.reduce((s, k) => s + phVap[k] / COMP_META[k].mw, 0);
           const betaMol = totMol > 1e-9 ? vapMol / totMol : 0;
 
           const explicitVapEdges = outEdges.filter(e => e.sourcePort === 'vapor');
@@ -5451,21 +5497,21 @@ export function solveFlowsheet(
               const nv = explicitVapEdges.length;
               explicitVapEdges.forEach(e => {
                 const sf = emptyFlows();
-                SIM_COMPS.forEach(k => { sf[k] = ph.vap[k] / nv; });
+                SIM_COMPS.forEach(k => { sf[k] = phVap[k] / nv; });
                 assignEdge(e, sf, T_out, P_out, 'G');
               });
             } else if (vapMass > 1e-6) {
-              pushUnrouted('vapor', '플래시 기상 미연결', ph.vap, T_out, P_out, 'G');
+              pushUnrouted('vapor', '플래시 기상 미연결', phVap, T_out, P_out, 'G');
             }
             if (explicitLiqEdges.length > 0) {
               const nl = explicitLiqEdges.length;
               explicitLiqEdges.forEach(e => {
                 const sf = emptyFlows();
-                SIM_COMPS.forEach(k => { sf[k] = ph.liq[k] / nl; });
+                SIM_COMPS.forEach(k => { sf[k] = phLiq[k] / nl; });
                 assignEdge(e, sf, T_out, P_out, 'L');
               });
             } else if (liqMass > 1e-6) {
-              pushUnrouted('liquid', '플래시 액상 미연결', ph.liq, T_out, P_out, 'L');
+              pushUnrouted('liquid', '플래시 액상 미연결', phLiq, T_out, P_out, 'L');
             }
           } else if (outEdges.length > 0) {
             const nOut = outEdges.length;
@@ -5483,7 +5529,7 @@ export function solveFlowsheet(
           externalHeatKcalH = 0;
           dutyFromEnthalpy = false;
 
-          const H_out = streamEnthalpyKcalH(ph.vap, ph.liq, T_out, P_out);
+          const H_out = streamEnthalpyKcalH(phVap, phLiq, T_out, P_out);
           const hErrPct = Math.abs(H_out - H_in) / Math.max(1.0, Math.abs(H_in)) * 100;
           const dP_bar = (P_in - P_out) * 0.980665;
           const muJT = Math.abs(dP_bar) > 0.05 ? (T_in - T_out) / dP_bar : 0;
