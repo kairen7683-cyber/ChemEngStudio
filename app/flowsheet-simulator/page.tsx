@@ -2332,7 +2332,7 @@ export function FlowsheetWorkspace({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(defaultSelectedNodeId);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [bottomTab, setBottomTab] = useState<'streams' | 'units'>('streams');
-  const [layoutMode, setLayoutMode] = useState<'split' | 'canvas' | 'table'>('split');
+  const [layoutMode, setLayoutMode] = useState<'split' | 'canvas' | 'table'>('canvas');
   const [streamHeightPct, setStreamHeightPct] = useState<number>(38);
   const [paletteOpen, setPaletteOpen] = useState<boolean>(true);
   const [paletteCategory, setPaletteCategory] = useState<PaletteGroupKey>('column_sep');
@@ -2355,7 +2355,7 @@ export function FlowsheetWorkspace({
           setPaletteOpen(false);
           setInspectorOpen(false);
         } else {
-          setLayoutMode('split');
+          setLayoutMode('canvas');
           setInspectorOpen(true);
         }
       }
@@ -8366,6 +8366,24 @@ export function FlowsheetWorkspace({
                 </button>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                {layoutMode !== 'canvas' && (
+                  <button
+                    onClick={() => setLayoutMode('canvas')}
+                    style={{
+                      padding: '2px 8px',
+                      fontSize: 10,
+                      fontWeight: 800,
+                      borderRadius: 4,
+                      border: '1px solid #94A3B8',
+                      background: '#FFFFFF',
+                      color: '#475569',
+                      cursor: 'pointer',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isEn ? 'Collapse ▼' : '시트 접기 ▼'}
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     setLayoutMode(prev => (prev === 'canvas' ? 'split' : prev === 'split' ? 'table' : 'split'))
