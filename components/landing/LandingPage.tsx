@@ -444,8 +444,8 @@ function CheckMarkIcon({ size = 14 }: { size?: number }) {
 }
 
 function HeroPfdPreview({ lang }: { lang: Lang }) {
-  const [viewMode, setViewMode] = useState<'desktop' | 'mobile' | 'video'>('desktop');
-  const [hasVideo, setHasVideo] = useState(false);
+  const [viewMode, setViewMode] = useState<'video' | 'desktop' | 'mobile'>('video');
+  const [hasVideo, setHasVideo] = useState(true);
   const [demoStep, setDemoStep] = useState(0);
 
   const demoSteps = [
@@ -486,10 +486,18 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
     let alive = true;
     fetch('/demo/chemplant-shorts.mp4', { method: 'HEAD' })
       .then(res => {
-        if (alive && res.ok) setHasVideo(true);
+        if (!alive) return;
+        if (res.ok) {
+          setHasVideo(true);
+        } else {
+          setHasVideo(false);
+          setViewMode('desktop');
+        }
       })
       .catch(() => {
-        // Optional shorts MP4 not uploaded yet — stay on animated interactive PFD
+        if (!alive) return;
+        setHasVideo(false);
+        setViewMode('desktop');
       });
     return () => {
       alive = false;
@@ -549,6 +557,24 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
         </div>
 
         <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4, background: '#0B1220', padding: 3, borderRadius: 7, border: '1px solid #1E293B' }}>
+          {hasVideo && (
+            <button
+              type="button"
+              onClick={() => setViewMode('video')}
+              style={{
+                border: 'none',
+                borderRadius: 5,
+                padding: '3px 8px',
+                fontSize: 10.5,
+                fontWeight: 700,
+                cursor: 'pointer',
+                background: viewMode === 'video' ? '#1D4ED8' : 'transparent',
+                color: viewMode === 'video' ? '#FFFFFF' : '#94A3B8',
+              }}
+            >
+              {lang === 'ko' ? '🎬 실동작 쇼츠' : '🎬 Live Demo'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setViewMode('desktop')}
@@ -563,7 +589,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
               color: viewMode === 'desktop' ? '#FFFFFF' : '#94A3B8',
             }}
           >
-            {lang === 'ko' ? '💻 데스크톱' : '💻 Desktop'}
+            {lang === 'ko' ? '💻 PFD' : '💻 PFD'}
           </button>
           <button
             type="button"
@@ -579,26 +605,8 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
               color: viewMode === 'mobile' ? '#FFFFFF' : '#94A3B8',
             }}
           >
-            {lang === 'ko' ? '📱 스마트폰' : '📱 Mobile'}
+            {lang === 'ko' ? '📱 모바일' : '📱 Mobile'}
           </button>
-          {hasVideo && (
-            <button
-              type="button"
-              onClick={() => setViewMode('video')}
-              style={{
-                border: 'none',
-                borderRadius: 5,
-                padding: '3px 8px',
-                fontSize: 10.5,
-                fontWeight: 700,
-                cursor: 'pointer',
-                background: viewMode === 'video' ? '#7C3AED' : 'transparent',
-                color: viewMode === 'video' ? '#FFFFFF' : '#94A3B8',
-              }}
-            >
-              {lang === 'ko' ? '🎬 쇼츠 영상' : '🎬 Shorts'}
-            </button>
-          )}
         </div>
       </div>
 
@@ -645,7 +653,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
 
       {/* Main Preview Viewport */}
       {viewMode === 'video' && hasVideo ? (
-        <div style={{ padding: 12, background: '#0B1220' }}>
+        <div style={{ padding: 6, background: '#0B1220' }}>
           <video
             src="/demo/chemplant-shorts.mp4"
             autoPlay
@@ -653,13 +661,17 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
             loop
             playsInline
             controls
+            onError={() => {
+              setHasVideo(false);
+              setViewMode('desktop');
+            }}
             style={{
               width: '100%',
-              maxHeight: 268,
+              aspectRatio: '16 / 9',
               borderRadius: 8,
               display: 'block',
               background: '#020617',
-              objectFit: 'contain',
+              objectFit: 'cover',
             }}
           />
         </div>
