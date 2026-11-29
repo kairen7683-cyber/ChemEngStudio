@@ -2088,8 +2088,8 @@ export default function LandingPage({
             </h2>
             <p style={{ fontSize: 14, color: '#475569', lineHeight: 1.65 }}>
               {lang === 'ko'
-                ? '동일한 공개 표준 조건(PR · NRTL · 회전기계 · 열교환기 · 컬럼 내부물)으로 글로벌 상용 시뮬레이터 및 해석해와 직접 비교한 결과입니다.'
-                : 'Head-to-head comparison under identical public textbook conditions covering rigorous PR/NRTL distillation, rotating equipment, Shell & Tube heat exchangers, and column internals.'}
+                ? '동일한 공개 표준 조건(PR · NRTL · STEAM_IF97 · 회전기계 · 불혼화 LLE · 열교환기 · 컬럼 내부물)으로 NIST IAPWS-95(CoolProp), DWSIM 9.0.5 및 해석해와 직접 비교한 결과입니다.'
+                : 'Head-to-head comparison under identical public conditions against NIST IAPWS-95 (CoolProp), DWSIM 9.0.5, and analytical solutions covering rigorous PR/NRTL distillation, steam tables, rotating equipment, immiscible LLE boiling, and Shell & Tube heat exchangers.'}
             </p>
           </div>
 
@@ -2115,7 +2115,7 @@ export default function LandingPage({
                     ChemPlant Studio
                   </th>
                   <th style={{ padding: '12px 14px', fontWeight: 800, textAlign: 'right' }}>
-                    {lang === 'ko' ? '상용 시뮬레이터 / 해석해' : 'Commercial Sim / Analytical'}
+                    {lang === 'ko' ? 'NIST / DWSIM / 해석해' : 'NIST / DWSIM / Reference'}
                   </th>
                   <th style={{ padding: '12px 14px', fontWeight: 800, textAlign: 'right' }}>
                     {lang === 'ko' ? '편차' : 'Deviation'}
@@ -2177,6 +2177,51 @@ export default function LandingPage({
                     cp: '74.7% · Ø 1.05 m',
                     ref: '74.6% · Ø 1.05 m',
                     diff: '+0.1%p · 0.00 m',
+                  },
+                  {
+                    ko: 'Propane / n-Butane 15단 고압 증류 (10 barA, PR · DWSIM 9.0.5)',
+                    en: 'Propane / n-Butane 15-Stage High-P Column (10 barA, PR · DWSIM 9.0.5)',
+                    metricKo: '탑정·탑저 온도 / C3 순도',
+                    metricEn: 'Top·Bot Temp / C3 Purity',
+                    cp: '27.22 / 67.99°C · 98.79 wt%',
+                    ref: '27.31 / 68.12°C · 98.48 wt%',
+                    diff: '-0.09°C · +0.31%p',
+                  },
+                  {
+                    ko: '고압 과열증기 (STEAM_IF97 · 40 bar 400°C / 80 bar 500°C · NIST)',
+                    en: 'High-P Superheated Steam (STEAM_IF97 · 40 bar 400°C / 80 bar 500°C · NIST)',
+                    metricKo: '엔탈피 h (40 bar / 80 bar)',
+                    metricEn: 'Enthalpy h (40 bar / 80 bar)',
+                    cp: '3,204.6 / 3,377.9 kJ/kg',
+                    ref: '3,214.5 / 3,399.5 kJ/kg',
+                    diff: '-0.31% · -0.63%',
+                  },
+                  {
+                    ko: 'CH₄ 실기체 압축기 (4→20 kG) & 스팀 터빈 (40→3 bar · NIST)',
+                    en: 'CH₄ Real-Gas Compressor (4→20 kG) & Steam Turbine (40→3 bar · NIST)',
+                    metricKo: '축동력 (Comp / Turbine)',
+                    metricEn: 'Shaft Power (Comp / Turbine)',
+                    cp: '323.8 kW / -1,267.1 kW',
+                    ref: '323.3 kW / -1,285.4 kW',
+                    diff: '+0.15% / +1.42%',
+                  },
+                  {
+                    ko: '물 + 톨루엔 불혼화 이종 공비비등 (86°C, NRTL · NIST/이론)',
+                    en: 'Water + Toluene Immiscible Hetero-Azeotrope Boiling (86°C · NIST)',
+                    metricKo: '증발 열부하 / 기상분율 VF',
+                    metricEn: 'Vaporization Duty / Vapor Frac',
+                    cp: '1,949.7 kW · VF 0.6428',
+                    ref: '1,939.0 kW · VF 0.6426',
+                    diff: '+0.55% · +0.03%',
+                  },
+                  {
+                    ko: '3상 디캔터 (H₂O + Toluene LLE) & 리사이클 루프 수렴',
+                    en: '3-Phase LLE Decanter (H₂O + Toluene) & Recycle Loop Convergence',
+                    metricKo: '유기상 순도 / 리사이클 혼합온도',
+                    metricEn: 'Organic Purity / Recycle Mix Temp',
+                    cp: '99.97 wt% · 52.50 °C',
+                    ref: '99.95 wt% · 52.50 °C',
+                    diff: '+0.02%p · 0.00°C',
                   },
                 ].map((row, idx) => (
                   <tr

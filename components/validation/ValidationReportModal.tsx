@@ -22,6 +22,7 @@ import {
   type FlowNodeDef,
   type FlowEdgeDef,
 } from '@/lib/calculations/flowsheetSolver';
+import { if97WaterSteamState } from '@/lib/calculations/iapwsIf97';
 import {
   DocSheetIcon,
   FlaskCompIcon,
@@ -191,6 +192,124 @@ export default function ValidationReportModal({
       liveValue: `Pump ${pKw.toFixed(3)} kW · Comp ${kKw.toFixed(2)} kW (${kT2.toFixed(1)}°C)`,
       deviation: `Pump ${errP >= 0 ? '+' : ''}${errP.toFixed(2)}% · Comp ${errK >= 0 ? '+' : ''}${errK.toFixed(2)}%`,
       passed: Math.abs(errP) < 2.0 && Math.abs(errK) < 2.0,
+    });
+
+    // BM-06: Propane / n-Butane 15-Stage High-P Distillation (10 barA, PR) vs DWSIM 9.0.5
+    const p10kG = 10.0 / 0.980665 - 1.033227;
+    const b6 = solveRigorousDistillation(
+      [{ edgeId: 'f6', streamNo: 'F6', stage: 8, flowsKgH: { C3H8: 5000, nC4H10: 5000 } as any, tempC: 55.0, pressKgcm2g: p10kG }],
+      {
+        thermoModel: 'PR', totalStages: 15, feedStage: 8,
+        condenserType: 'total', reboilerType: 'kettle',
+        topPressKgcm2g: p10kG, stageDeltaPKgcm2: 0.0, murphreeEffPct: 100,
+        topSpecType: 'reflux_ratio', topSpecValue: 2.5,
+        splitSpecType: 'd_over_f_mole', splitSpecValue: 0.50,
+      }
+    );
+    const d6Tot = (b6.distillateFlowsKgH.C3H8 || 0) + (b6.distillateFlowsKgH.nC4H10 || 0);
+    const w6C3 = d6Tot > 0 ? (100 * (b6.distillateFlowsKgH.C3H8 || 0)) / d6Tot : 0;
+    rows.push({
+      id: 'BM-06',
+      titleKo: 'Propane–n-Butane 15단 고압 증류 (10 barA, PR-EOS)',
+      titleEn: 'Propane–n-Butane 15-Stage High-P Distillation (10 barA, PR-EOS)',
+      refSource: 'DWSIM 9.0.5 (Peng-Robinson)',
+      refValue: 'T 27.3/68.1°C · C3 98.48 wt%',
+      liveValue: `T ${b6.topTempC.toFixed(2)}/${b6.bottomTempC.toFixed(2)}°C · C3 ${w6C3.toFixed(2)} wt%`,
+      deviation: `ΔT ${(b6.topTempC - 27.31) >= 0 ? '+' : ''}${(b6.topTempC - 27.31).toFixed(2)}°C · C3 ${(w6C3 - 98.48) >= 0 ? '+' : ''}${(w6C3 - 98.48).toFixed(2)}%p`,
+      passed: b6.converged && Math.abs(b6.topTempC - 27.31) < 1.0 && Math.abs(w6C3 - 98.48) < 1.5,
+    });
+
+    // BM-07: Superheated Steam Enthalpy & Density (40 barA, 400°C) vs NIST IAPWS-95 (CoolProp)
+    const st40 = if97WaterSteamState(400.0, 40.0);
+    const errH40 = ((st40.h_kJkg - 3214.5) / 3214.5) * 100;
+    const errRho40 = ((st40.rho_kgm3 - 13.62) / 13.62) * 100;
+    rows.push({
+      id: 'BM-07',
+      titleKo: '고압 과열증기 물성 (STEAM_IF97, 40 barA · 400°C)',
+      titleEn: 'High-P Superheated Steam Properties (STEAM_IF97, 40 barA · 400°C)',
+      refSource: 'NIST IAPWS-95 (CoolProp)',
+      refValue: 'h 3,214.5 kJ/kg · ρ 13.62 kg/m³',
+      liveValue: `h ${st40.h_kJkg.toFixed(1)} kJ/kg · ρ ${st40.rho_kgm3.toFixed(2)} kg/m³`,
+      deviation: `h ${errH40 >= 0 ? '+' : ''}${errH40.toFixed(2)}% · ρ ${errRho40 >= 0 ? '+' : ''}${errRho40.toFixed(2)}%`,
+      passed: Math.abs(errH40) < 1.0 && Math.abs(errRho40) < 1.0,
+    });
+
+    // BM-08: CH4 Real-Gas Compressor (3,600 kg/h, 4→20 kG, η=80%, PR) vs NIST (CoolProp)
+    const ch4Nodes: FlowNodeDef[] = [
+      { id: 'fc4', tag: 'F8', name: 'CH4', unitType: 'feed', params: { feedTempC: 25, feedPressKgcm2g: 4.0, feedFlowsKgH: { CH4: 3600 } } },
+      { id: 'kc4', tag: 'K8', name: 'CH4 Comp', unitType: 'compressor', params: { outletPressKgcm2g: 20.0, efficiency: 0.80 } },
+      { id: 'oc4', tag: 'O8', name: 'Out', unitType: 'product', params: {} },
+    ];
+    const ch4Edges: FlowEdgeDef[] = [
+      { id: 'ec1', streamNo: '81', source: 'fc4', target: 'kc4', sourcePort: 'out', targetPort: 'in' },
+      { id: 'ec2', streamNo: '82', source: 'kc4', target: 'oc4', sourcePort: 'out', targetPort: 'in' },
+    ];
+    const ch4Res = solveFlowsheet(ch4Nodes, ch4Edges, { propertyMethod: 'PR', activeComponents: ['CH4'] });
+    const ch4Kw = ch4Res.units.find(u => u.tag === 'K8')?.shaftPowerKW ?? 0;
+    const ch4T2 = ch4Res.streams.find(s => s.streamNo === '82')?.tempC ?? 0;
+    const errCh4 = ((ch4Kw - 323.28) / 323.28) * 100;
+    rows.push({
+      id: 'BM-08',
+      titleKo: 'CH₄ 실기체 압축기 (4→20 kG, η=80%, PR-EOS)',
+      titleEn: 'CH₄ Real-Gas Compressor (4→20 kG, η=80%, PR-EOS)',
+      refSource: 'NIST Reference Fluid (CoolProp)',
+      refValue: 'Power 323.28 kW · Tout 160.5°C',
+      liveValue: `Power ${ch4Kw.toFixed(2)} kW · Tout ${ch4T2.toFixed(1)}°C`,
+      deviation: `Power ${errCh4 >= 0 ? '+' : ''}${errCh4.toFixed(2)}% · ΔT ${(ch4T2 - 160.5) >= 0 ? '+' : ''}${(ch4T2 - 160.5).toFixed(1)}°C`,
+      passed: Math.abs(errCh4) < 1.5 && Math.abs(ch4T2 - 160.5) < 3.0,
+    });
+
+    // BM-09: Water + Toluene Immiscible Heterogeneous Azeotrope Vaporization (25→86°C, 1 atm)
+    const lleNodes: FlowNodeDef[] = [
+      { id: 'fl9', tag: 'F9', name: 'H2O+Tol', unitType: 'feed', params: { feedTempC: 25, feedPressKgcm2g: 0, feedFlowsKgH: { H2O: 5000, Toluene: 5000 } } },
+      { id: 'el9', tag: 'E9', name: 'Heater86', unitType: 'hex', params: { hexSpecMode: 'proc_temp', operTempC: 86, pressureDropKgcm2: 0 } },
+      { id: 'ol9', tag: 'O9', name: 'Out86', unitType: 'product', params: {} },
+    ];
+    const lleEdges: FlowEdgeDef[] = [
+      { id: 'el1', streamNo: '91', source: 'fl9', target: 'el9', sourcePort: 'out', targetPort: 'in' },
+      { id: 'el2', streamNo: '92', source: 'el9', target: 'ol9', sourcePort: 'out', targetPort: 'in' },
+    ];
+    const lleRes = solveFlowsheet(lleNodes, lleEdges, { propertyMethod: 'NRTL', activeComponents: ['H2O', 'Toluene'] });
+    const lleKw = ((lleRes.units.find(u => u.tag === 'E9')?.heatDutyKcalH ?? 0) * 4.184) / 3600;
+    const lleVf = lleRes.streams.find(s => s.streamNo === '92')?.exactVaporFraction ?? 0;
+    const errLle = ((lleKw - 1939.0) / 1939.0) * 100;
+    rows.push({
+      id: 'BM-09',
+      titleKo: '불혼화 2상 이종 공비비등 (H₂O + Toluene 25→86°C)',
+      titleEn: 'Immiscible Hetero-Azeotrope Boiling (H₂O + Toluene 25→86°C)',
+      refSource: "NIST / Perry's VLLE Analytical",
+      refValue: 'Duty 1,939.0 kW · VF 0.6426',
+      liveValue: `Duty ${lleKw.toFixed(1)} kW · VF ${lleVf.toFixed(4)}`,
+      deviation: `Duty ${errLle >= 0 ? '+' : ''}${errLle.toFixed(2)}% · VF ${(lleVf - 0.6426) >= 0 ? '+' : ''}${(lleVf - 0.6426).toFixed(4)}`,
+      passed: Math.abs(errLle) < 2.0 && Math.abs(lleVf - 0.6426) < 0.02,
+    });
+
+    // BM-10: 3-Phase LLE Decanter (H2O 5t + Toluene 5t, 25°C, NRTL)
+    const decNodes: FlowNodeDef[] = [
+      { id: 'fd10', tag: 'F10', name: 'H2O+Tol', unitType: 'feed', params: { feedTempC: 25, feedPressKgcm2g: 0, feedFlowsKgH: { H2O: 5000, Toluene: 5000 } } },
+      { id: 'dd10', tag: 'D10', name: 'Decanter', unitType: 'separator', params: { operTempC: 25, operPressKgcm2g: 0 } },
+      { id: 'od1', tag: 'ORG', name: 'Light Org', unitType: 'product', params: {} },
+      { id: 'od2', tag: 'AQ', name: 'Heavy Aq', unitType: 'product', params: {} },
+    ];
+    const decEdges: FlowEdgeDef[] = [
+      { id: 'ed10a', streamNo: '101', source: 'fd10', target: 'dd10', sourcePort: 'out', targetPort: 'in' },
+      { id: 'ed10b', streamNo: '102', source: 'dd10', target: 'od1', sourcePort: 'light_out' as FlowEdgeDef['sourcePort'], targetPort: 'in' },
+      { id: 'ed10c', streamNo: '103', source: 'dd10', target: 'od2', sourcePort: 'liq_out' as FlowEdgeDef['sourcePort'], targetPort: 'in' },
+    ];
+    const decRes = solveFlowsheet(decNodes, decEdges, { propertyMethod: 'NRTL', activeComponents: ['H2O', 'Toluene'] });
+    const sOrg = decRes.streams.find(s => s.streamNo === '102');
+    const sAq = decRes.streams.find(s => s.streamNo === '103');
+    const orgPur = sOrg && sOrg.totalMassKgH > 0 ? (100 * (sOrg.flowsKgH.Toluene || 0)) / sOrg.totalMassKgH : 0;
+    const aqPur = sAq && sAq.totalMassKgH > 0 ? (100 * (sAq.flowsKgH.H2O || 0)) / sAq.totalMassKgH : 0;
+    rows.push({
+      id: 'BM-10',
+      titleKo: '3상 액-액 디캔터 (H₂O + Toluene 25°C, NRTL LLE)',
+      titleEn: '3-Phase LLE Decanter (H₂O + Toluene 25°C, NRTL LLE)',
+      refSource: 'DECHEMA / NIST Mutual Solubility',
+      refValue: 'Org 99.95 wt% · Aq 99.95 wt%',
+      liveValue: `Org ${orgPur.toFixed(2)} wt% · Aq ${aqPur.toFixed(2)} wt%`,
+      deviation: `Org ${(orgPur - 99.95) >= 0 ? '+' : ''}${(orgPur - 99.95).toFixed(2)}%p · Aq ${(aqPur - 99.95) >= 0 ? '+' : ''}${(aqPur - 99.95).toFixed(2)}%p`,
+      passed: orgPur > 99.5 && aqPur > 99.5,
     });
 
     return rows;
