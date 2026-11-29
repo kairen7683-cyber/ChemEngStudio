@@ -2308,7 +2308,7 @@ export function createIdleFlowsheetResult(
       mainConcWtPct: null,
       moistureWtPpm: null,
       isTearStream: tearSet.has(e.id),
-      keyConcLabel: totalMassKgH > 0.01 ? detectKeyConc(flows, phase) : '▶ RUN 대기',
+      keyConcLabel: totalMassKgH > 0.01 ? detectKeyConc(flows, phase) : 'Pending RUN',
       exactTempC: tempC,
       exactEnthalpyKcalH: 0,
       exactVaporFraction: phase === 'G' ? 1 : 0,
@@ -2336,14 +2336,14 @@ export function createIdleFlowsheetResult(
         unitType: n.unitType,
         calcMode: n.params.calcMode ?? 'simple',
         isVisualOnly: false,
-        detectedFluidLabel: tot > 0.01 ? identifyFluidName(fFlows, fT, fP) : '원료 대기',
+        detectedFluidLabel: tot > 0.01 ? identifyFluidName(fFlows, fT, fP) : 'Feed Pending',
         inletMassKgH: 0,
         outletMassKgH: Number(tot.toFixed(2)),
         massImbalanceKgH: 0,
         heatDutyKcalH: 0,
         shaftPowerKW: 0,
         condensedOrRemovedKgH: 0,
-        statusNote: `공급 설정: ${tot.toFixed(1)} kg/h (${fT.toFixed(1)}°C, ${fP.toFixed(2)} kG) · [▶ RUN] 대기`,
+        statusNote: `Feed: ${tot.toFixed(1)} kg/h (${fT.toFixed(1)}°C, ${fP.toFixed(2)} kG) · Pending RUN`,
       };
     }
 
@@ -2365,14 +2365,14 @@ export function createIdleFlowsheetResult(
       calcMode: n.params.calcMode ?? 'simple',
       isVisualOnly: isVis,
       detectedFluidLabel:
-        inKgH > 0.01 ? identifyFluidName(inFlows, inStreams[0]?.tempC ?? 25, inStreams[0]?.pressKgcm2g ?? 1) : '▶ RUN 대기',
+        inKgH > 0.01 ? identifyFluidName(inFlows, inStreams[0]?.tempC ?? 25, inStreams[0]?.pressKgcm2g ?? 1) : 'Pending RUN',
       inletMassKgH: Number(inKgH.toFixed(2)),
       outletMassKgH: 0,
       massImbalanceKgH: 0,
       heatDutyKcalH: 0,
       shaftPowerKW: 0,
       condensedOrRemovedKgH: 0,
-      statusNote: '미실행 대기 중 — 상단 [▶ RUN] 버튼을 클릭하면 수렴 계산이 수행됩니다.',
+      statusNote: 'Pending RUN — Click [▶ RUN] to solve.',
     };
   });
 

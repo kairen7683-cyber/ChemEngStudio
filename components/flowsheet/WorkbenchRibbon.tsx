@@ -1008,7 +1008,7 @@ export default function WorkbenchRibbon({
               </div>
             </RibbonGroup>
 
-            <RibbonGroup label={t('데이터시트 프로젝트 정보', 'Datasheet Project Info')} noDivider={!rightExtraSlot}>
+            <RibbonGroup label={t('데이터시트 프로젝트 정보', 'Datasheet Project Info')}>
               <input
                 type="text"
                 value={projMeta.projectName}
@@ -1058,6 +1058,21 @@ export default function WorkbenchRibbon({
                   color: '#0F172A',
                 }}
               />
+            </RibbonGroup>
+
+            <RibbonGroup label={t('안내', 'Info')} noDivider={!rightExtraSlot}>
+              <button
+                type="button"
+                className="wb-cmd-btn"
+                onClick={() => {
+                  if (typeof window !== 'undefined') {
+                    window.dispatchEvent(new CustomEvent('chemeng:open-landing'));
+                  }
+                }}
+                title={t('서비스 소개 · 요금제 · 데모 영상 랜딩 페이지 보기', 'View Product Landing Page & Demo')}
+              >
+                <span>🏠 {t('랜딩페이지', 'Landing Page')}</span>
+              </button>
             </RibbonGroup>
           </>
         )}

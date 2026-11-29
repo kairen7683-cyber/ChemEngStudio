@@ -140,7 +140,7 @@ export function PwaInstallButton({
 
   if (snap.isStandalone) return null;
 
-  const host = typeof window !== 'undefined' ? window.location.host : 'chemeng.34-47-91-5.sslip.io';
+  const host = typeof window !== 'undefined' ? window.location.host : 'chemplantstudio.com';
   const chromeIntentUrl = `intent://${host}/?autoinstall=1#Intent;scheme=https;package=com.android.chrome;end`;
   const samsungIntentUrl = `intent://${host}/?autoinstall=1#Intent;scheme=https;package=com.sec.android.app.sbrowser;end`;
 
