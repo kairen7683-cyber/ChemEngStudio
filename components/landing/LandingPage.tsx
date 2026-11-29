@@ -482,27 +482,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
     return () => window.clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    fetch('/demo/chemplant-shorts.mp4', { method: 'HEAD' })
-      .then(res => {
-        if (!alive) return;
-        if (res.ok) {
-          setHasVideo(true);
-        } else {
-          setHasVideo(false);
-          setViewMode('desktop');
-        }
-      })
-      .catch(() => {
-        if (!alive) return;
-        setHasVideo(false);
-        setViewMode('desktop');
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
+  // Video renders directly by default; onError falls back to interactive PFD if unavailable.
 
   const activeStep = demoSteps[demoStep];
   const hiE101 = demoStep === 0;
