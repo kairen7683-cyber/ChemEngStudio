@@ -443,6 +443,85 @@ function CheckMarkIcon({ size = 14 }: { size?: number }) {
   );
 }
 
+function LazyFeatureVideo({ src, title }: { src: string; title: string }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [inView, setInView] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setInView(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      entries => {
+        const visible = entries.some(e => e.isIntersecting);
+        if (visible) {
+          setInView(true);
+          videoRef.current?.play().catch(() => {});
+        } else {
+          videoRef.current?.pause();
+        }
+      },
+      { rootMargin: '120px 0px', threshold: 0.15 }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        position: 'relative',
+        width: '100%',
+        aspectRatio: '16 / 9',
+        borderRadius: 9,
+        overflow: 'hidden',
+        background: '#0F172A',
+        border: '1px solid #CBD5E1',
+        marginBottom: 14,
+      }}
+    >
+      {inView ? (
+        <video
+          ref={videoRef}
+          src={src}
+          aria-label={title}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="none"
+          controls
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'block',
+            objectFit: 'cover',
+          }}
+        />
+      ) : (
+        <div
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            color: '#94A3B8',
+            fontSize: 11.5,
+            fontFamily: 'JetBrains Mono, monospace',
+          }}
+        >
+          {title}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function HeroPfdPreview({ lang }: { lang: Lang }) {
   const [viewMode, setViewMode] = useState<'video' | 'desktop' | 'mobile'>('video');
   const [hasVideo, setHasVideo] = useState(true);
@@ -552,7 +631,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
                 color: viewMode === 'video' ? '#FFFFFF' : '#94A3B8',
               }}
             >
-              {lang === 'ko' ? '🎬 실동작 쇼츠' : '🎬 Live Demo'}
+              {lang === 'ko' ? '▶ 실동작 쇼츠' : '▶ Live Demo'}
             </button>
           )}
           <button
@@ -569,7 +648,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
               color: viewMode === 'desktop' ? '#FFFFFF' : '#94A3B8',
             }}
           >
-            {lang === 'ko' ? '💻 PFD' : '💻 PFD'}
+            PFD
           </button>
           <button
             type="button"
@@ -585,7 +664,7 @@ function HeroPfdPreview({ lang }: { lang: Lang }) {
               color: viewMode === 'mobile' ? '#FFFFFF' : '#94A3B8',
             }}
           >
-            {lang === 'ko' ? '📱 모바일' : '📱 Mobile'}
+            {lang === 'ko' ? '모바일 뷰' : 'Mobile View'}
           </button>
         </div>
       </div>
@@ -1523,10 +1602,15 @@ export default function LandingPage({
                   marginBottom: 24,
                 }}
               >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="2" y="4" width="14" height="11" rx="2" />
+                  <path d="M6 19h6" />
+                  <rect x="16" y="7" width="6" height="12" rx="1.5" />
+                </svg>
                 <span>
                   {lang === 'ko'
-                    ? '💻 PC · 📱 스마트폰 · 📲 태블릿 완벽 지원 — 설치 없이 브라우저에서 바로 실행'
-                    : '💻 Desktop · 📱 Smartphone · 📲 Tablet (PWA) — Zero Install, Runs Instantly'}
+                    ? 'PC · 스마트폰 · 태블릿 완벽 지원 — 설치 없이 브라우저에서 바로 실행'
+                    : 'Desktop · Smartphone · Tablet (PWA) — Zero Install, Runs Instantly'}
                 </span>
               </div>
 
@@ -1662,6 +1746,72 @@ export default function LandingPage({
                 ? '별도 플러그인이나 수작업 스프레드시트 변환 없이, 플로우시트 계산 결과가 장치 정밀검토와 공식 데이터시트로 직결됩니다.'
                 : 'Eliminate manual spreadsheet transcription. Converged flowsheet streams feed directly into rigorous equipment rating and official datasheet generation.'}
             </p>
+          </div>
+
+          {/* Live Video Feature Walkthroughs (Lazy-Loaded on Scroll) */}
+          <div className="cp-modules-grid" style={{ marginBottom: 28 }}>
+            {[
+              {
+                src: '/demo/feat-flowsheet.mp4',
+                badge: 'VIDEO 01 · FLOWSHEET & MESH',
+                title: lang === 'ko' ? '플로우시트 · 20단 MESH 증류탑 수렴' : 'Flowsheet & Rigorous MESH Distillation',
+                desc:
+                  lang === 'ko'
+                    ? '장치를 연결하고 RUN(F5)을 누르면 70ms 내외로 전체 물질·열수지가 수렴하며, 증류탑 단별 온도·조성 프로파일 그래프와 가로형 H&MB 스트림 테이블이 즉시 생성됩니다.'
+                    : 'Connect unit operations and hit RUN (F5) to converge full mass & energy balances in milliseconds, complete with stage-by-stage column profiles and a horizontal H&MB stream table.',
+              },
+              {
+                src: '/demo/feat-equipment.mp4',
+                badge: 'VIDEO 02 · TEMA · API 520 · API 521',
+                title: lang === 'ko' ? '열교환기 정밀검토 · PSV · 플레어 설계' : 'TEMA HEX · API 520 PSV · API 521 Flare',
+                desc:
+                  lang === 'ko'
+                    ? 'Bell-Delaware 쉘앤튜브 열교환기 정밀검토, API 520/526 2상 Omega PSV 사이징, API 521 플레어 복사열 해석을 브라우저에서 즉시 수행하고 공식 Excel 데이터시트로 내보냅니다.'
+                    : 'Run Bell-Delaware shell-and-tube rating, API 520/526 two-phase Omega PSV sizing, and API 521 flare radiation directly in your browser with official .xlsx datasheet export.',
+              },
+              {
+                src: '/demo/feat-property.mp4',
+                badge: 'VIDEO 03 · 7 THERMODYNAMIC MODELS',
+                title: lang === 'ko' ? '물성 · 상평형(VLE) 열역학 DB' : 'Property & VLE Thermodynamics DB',
+                desc:
+                  lang === 'ko'
+                    ? 'NRTL · UNIQUAC · UNIFAC · Peng-Robinson · SRK · IAPWS-IF97 · Ideal 7종 열역학 모델로 이성분 T-x-y/P-x-y 곡선, 공비점, 온도별 물성 테이블을 실시간 조회합니다.'
+                    : 'Inspect binary T-x-y / P-x-y phase diagrams, azeotropes, and temperature-dependent properties across NRTL, UNIQUAC, UNIFAC, PR, SRK, IAPWS-IF97, and Ideal models.',
+              },
+            ].map(vid => (
+              <article
+                key={vid.src}
+                style={{
+                  background: '#FFFFFF',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: 12,
+                  padding: 16,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  boxShadow: '0 6px 20px rgba(15, 23, 42, 0.04)',
+                }}
+              >
+                <LazyFeatureVideo src={vid.src} title={vid.title} />
+                <div
+                  style={{
+                    fontFamily: 'JetBrains Mono, monospace',
+                    fontSize: 10,
+                    fontWeight: 700,
+                    color: '#1E3A8A',
+                    letterSpacing: '0.04em',
+                    marginBottom: 5,
+                  }}
+                >
+                  {vid.badge}
+                </div>
+                <h3 style={{ fontSize: 15, fontWeight: 800, color: '#0F172A', marginBottom: 6, lineHeight: 1.35 }}>
+                  {vid.title}
+                </h3>
+                <p style={{ fontSize: 12.3, color: '#475569', lineHeight: 1.58, margin: 0 }}>
+                  {vid.desc}
+                </p>
+              </article>
+            ))}
           </div>
 
           <div className="cp-modules-grid">

@@ -88,6 +88,7 @@ export default function Header() {
   const [simUiMode, setSimUiMode] = useState<SimUiMode>('modern');
   const [caseMenuOpen, setCaseMenuOpen] = useState(false);
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [requestMenuOpen, setRequestMenuOpen] = useState(false);
   const [settingsMenuOpen, setSettingsMenuOpen] = useState(false);
   const [validationModalOpen, setValidationModalOpen] = useState(false);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -133,6 +134,7 @@ export default function Header() {
 
   const [caseMenuPos, setCaseMenuPos] = useState<{ top: number; left: number }>({ top: 44, left: 16 });
   const [toolsMenuPos, setToolsMenuPos] = useState<{ top: number; left: number }>({ top: 44, left: 320 });
+  const [requestMenuPos, setRequestMenuPos] = useState<{ top: number; left: number }>({ top: 44, left: 420 });
   const [settingsMenuPos, setSettingsMenuPos] = useState<{ top: number; left: number }>({ top: 44, left: 600 });
 
   const [savedCases, setSavedCases] = useState<UnifiedSavedCaseEntry[]>([]);
@@ -142,6 +144,8 @@ export default function Header() {
   const caseTriggerRef = useRef<HTMLButtonElement | null>(null);
   const toolsDropdownRef = useRef<HTMLDivElement | null>(null);
   const toolsTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const requestDropdownRef = useRef<HTMLDivElement | null>(null);
+  const requestTriggerRef = useRef<HTMLButtonElement | null>(null);
   const settingsDropdownRef = useRef<HTMLDivElement | null>(null);
   const settingsTriggerRef = useRef<HTMLButtonElement | null>(null);
   const unifiedImportRef = useRef<HTMLInputElement | null>(null);
@@ -194,6 +198,9 @@ export default function Header() {
       if (toolsMenuOpen && toolsDropdownRef.current && !toolsDropdownRef.current.contains(target)) {
         setToolsMenuOpen(false);
       }
+      if (requestMenuOpen && requestDropdownRef.current && !requestDropdownRef.current.contains(target)) {
+        setRequestMenuOpen(false);
+      }
       if (settingsMenuOpen && settingsDropdownRef.current && !settingsDropdownRef.current.contains(target)) {
         setSettingsMenuOpen(false);
       }
@@ -202,6 +209,7 @@ export default function Header() {
       if (e.key === 'Escape') {
         setCaseMenuOpen(false);
         setToolsMenuOpen(false);
+        setRequestMenuOpen(false);
         setSettingsMenuOpen(false);
       }
     };
@@ -211,7 +219,7 @@ export default function Header() {
       document.removeEventListener('mousedown', onDocDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [caseMenuOpen, toolsMenuOpen, settingsMenuOpen]);
+  }, [caseMenuOpen, toolsMenuOpen, requestMenuOpen, settingsMenuOpen]);
 
   useEffect(() => {
     const syncMob = () => {
@@ -1561,59 +1569,6 @@ export default function Header() {
                   type="button"
                   onClick={() => {
                     setToolsMenuOpen(false);
-                    setCompReqModalOpen(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '6px 9px',
-                    borderRadius: 6,
-                    border: '1px solid transparent',
-                    background: '#F8FAFC',
-                    color: '#0F172A',
-                    fontSize: 11.3,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    textAlign: 'left',
-                  }}
-                >
-                  <FlaskCompIcon size={13} />
-                  <span>{lang === 'en' ? 'Request Component' : '물질등록 요청'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setToolsMenuOpen(false);
-                    setLockedExampleLabel(null);
-                    setProcessReqOpen(true);
-                  }}
-                  style={{
-                    width: '100%',
-                    padding: '6px 9px',
-                    borderRadius: 6,
-                    border: '1px solid transparent',
-                    background: '#F8FAFC',
-                    color: '#0F172A',
-                    fontSize: 11.3,
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 7,
-                    textAlign: 'left',
-                  }}
-                >
-                  <span style={{ fontSize: 12 }}>🧪</span>
-                  <span>{lang === 'en' ? 'Request Process Example' : '프로세스 예제 요청'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setToolsMenuOpen(false);
                     setValidationModalOpen(true);
                   }}
                   style={{
@@ -1634,6 +1589,164 @@ export default function Header() {
                 >
                   <DocSheetIcon size={13} />
                   <span>{t(lang, 'header_validation_report')}</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* 요청 ▾ 통합 드롭다운 (물질등록 요청 · 프로세스 예제 요청 · 피드백) */}
+          <div ref={requestDropdownRef} style={{ position: 'relative', flexShrink: 0 }}>
+            <button
+              ref={requestTriggerRef}
+              type="button"
+              onClick={() => {
+                setCaseMenuOpen(false);
+                setToolsMenuOpen(false);
+                setSettingsMenuOpen(false);
+                setRequestMenuOpen(prev => {
+                  const next = !prev;
+                  if (next && requestTriggerRef.current && typeof window !== 'undefined') {
+                    const rect = requestTriggerRef.current.getBoundingClientRect();
+                    const menuW = 248;
+                    const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+                    setRequestMenuPos({ top: rect.bottom + 6, left });
+                  }
+                  return next;
+                });
+              }}
+              title={lang === 'en' ? 'Component Request, Process Example & Feedback' : '물질등록 요청 · 공정 예제 요청 · 피드백'}
+              style={{
+                ...navBtnStyle,
+                background: requestMenuOpen ? '#1E3A8A' : navBtnStyle.background,
+                border: requestMenuOpen ? '1px solid #60A5FA' : navBtnStyle.border,
+              }}
+            >
+              <svg
+                width="12"
+                height="12"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                <path d="M12 7v6" />
+                <path d="M9 10h6" />
+              </svg>
+              <span>{lang === 'en' ? 'Requests' : '요청 · 피드백'}</span>
+              <span style={{ fontSize: 9, opacity: 0.8 }}>{requestMenuOpen ? '▴' : '▾'}</span>
+            </button>
+
+            {requestMenuOpen && (
+              <div
+                style={{
+                  position: 'fixed',
+                  top: requestMenuPos.top,
+                  left: requestMenuPos.left,
+                  width: 248,
+                  background: '#FFFFFF',
+                  border: '1px solid #CBD5E1',
+                  borderRadius: 10,
+                  boxShadow: '0 16px 36px rgba(15, 23, 42, 0.28)',
+                  zIndex: 4000,
+                  padding: 8,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 5,
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 10,
+                    fontWeight: 800,
+                    color: '#64748B',
+                    padding: '2px 6px 4px',
+                    borderBottom: '1px solid #E2E8F0',
+                  }}
+                >
+                  {lang === 'en' ? 'Requests & Feedback' : '요청 · 피드백 통합 메뉴'}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestMenuOpen(false);
+                    setCompReqModalOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '7px 9px',
+                    borderRadius: 6,
+                    border: '1px solid transparent',
+                    background: '#F8FAFC',
+                    color: '#0F172A',
+                    fontSize: 11.3,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    textAlign: 'left',
+                  }}
+                >
+                  <FlaskCompIcon size={13} />
+                  <span>{lang === 'en' ? 'Request Component (DB)' : 'DB 물성 · 물질등록 요청'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestMenuOpen(false);
+                    setLockedExampleLabel(null);
+                    setProcessReqOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '7px 9px',
+                    borderRadius: 6,
+                    border: '1px solid transparent',
+                    background: '#F8FAFC',
+                    color: '#0F172A',
+                    fontSize: 11.3,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    textAlign: 'left',
+                  }}
+                >
+                  <PfdSchematicIcon size={13} />
+                  <span>{lang === 'en' ? 'Request Process Example' : '프로세스 예제 요청'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestMenuOpen(false);
+                    setFeedbackOpen(true);
+                  }}
+                  style={{
+                    width: '100%',
+                    padding: '7px 9px',
+                    borderRadius: 6,
+                    border: '1px solid transparent',
+                    background: '#F8FAFC',
+                    color: '#0F172A',
+                    fontSize: 11.3,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    textAlign: 'left',
+                  }}
+                >
+                  <DocSheetIcon size={13} />
+                  <span>{lang === 'en' ? 'Send Feedback / Bug Report' : '피드백 · 개선 의견 보내기'}</span>
                 </button>
               </div>
             )}
@@ -1714,38 +1827,6 @@ export default function Header() {
             }}
           >
             {lang === 'en' ? 'Refresh' : '새로고침'}
-          </button>
-
-          {/* 물질등록 요청 (상단 바 상시 노출 — 라이브러리 메뉴와 함께 빠른 접근 제공) */}
-          <button
-            type="button"
-            onClick={() => {
-              setCaseMenuOpen(false);
-              setToolsMenuOpen(false);
-              setSettingsMenuOpen(false);
-              setCompReqModalOpen(true);
-            }}
-            title={lang === 'en' ? 'Request New Component / Community DB' : '물질등록 요청 · 커뮤니티 물성 DB'}
-            style={navBtnStyle}
-          >
-            <FlaskCompIcon size={12} />
-            <span>{lang === 'en' ? 'Request Component' : '물질등록 요청'}</span>
-          </button>
-
-          {/* 피드백 (상단 바 상시 노출) */}
-          <button
-            type="button"
-            onClick={() => {
-              setCaseMenuOpen(false);
-              setToolsMenuOpen(false);
-              setSettingsMenuOpen(false);
-              setFeedbackOpen(true);
-            }}
-            title={lang === 'en' ? 'Send Feedback' : '피드백 / 의견 보내기'}
-            style={navBtnStyle}
-          >
-            <DocSheetIcon size={12} />
-            <span>{lang === 'en' ? 'Feedback' : '피드백'}</span>
           </button>
 
           {/* 언어 전환 KO | EN (상단 바 상시 노출) */}

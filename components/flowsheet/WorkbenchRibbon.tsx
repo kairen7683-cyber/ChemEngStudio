@@ -1071,7 +1071,21 @@ export default function WorkbenchRibbon({
                 }}
                 title={t('서비스 소개 · 요금제 · 데모 영상 랜딩 페이지 보기', 'View Product Landing Page & Demo')}
               >
-                <span>🏠 {t('랜딩페이지', 'Landing Page')}</span>
+                <svg
+                  width="13"
+                  height="13"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M3 10.5 12 3l9 7.5" />
+                  <path d="M5 9.5V20h5v-6h4v6h5V9.5" />
+                </svg>
+                <span>{t('랜딩페이지', 'Landing Page')}</span>
               </button>
             </RibbonGroup>
           </>
